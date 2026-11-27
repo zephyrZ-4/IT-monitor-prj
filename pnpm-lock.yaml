@@ -26,6 +26,12 @@ importers:
       react-dom:
         specifier: ^19.2.0
         version: 19.3.0(react@19.3.0)
+      saxes:
+        specifier: 5.0.1
+        version: 5.0.1
+      unzipper:
+        specifier: 0.10.14
+        version: 0.10.14
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

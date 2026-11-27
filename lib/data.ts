@@ -159,6 +159,9 @@ export async function ticketCounts(): Promise<{ pending: number; total: number }
 }
 
 type TicketRecord = {
+  access_key?: string | null;
+  total_uses?: number | null;
+  used_uses?: number | null;
   id: string;
   tracking_code: string;
   ticket_type: TicketType;
@@ -224,7 +227,7 @@ export async function ticketExportRecords(status: string, sheets: { items: boole
 
 export async function ticketDetail(id: string) {
   await ensureSchema();
-  const ticket = await pool().query<TicketRecord>("SELECT * FROM tickets WHERE id=$1", [id]);
+  const ticket = await pool().query<TicketRecord>("SELECT t.*, k.code AS access_key,k.total_uses,k.used_uses FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id WHERE t.id=$1", [id]);
   if (!ticket.rowCount) return null;
   const record = ticket.rows[0];
   if (record.ticket_type === "polarion-user") {

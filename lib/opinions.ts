@@ -1,0 +1,159 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp,writeFile,rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureSchema,pool } from "./db";
+import { requireActiveKey,tokenHash } from "./opinion-keys";
+import { hash,normalize,mapChanges,validateRules,type OpinionRule,type InputRow } from "./checklist/mapping.js";
+import { readFirstSheet } from "./checklist/excel-reader.js";
+import { Polarion,type WorkItem } from "./checklist/polarion.js";
+
+type Job={id:string;key_id:string;project:string;document:string;document_title:string;state:string;charged:boolean;cancelled:boolean};
+const active=["解析中","匹配中","预览中","导入中"];
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+export function requireUUID(id:string){if(!uuid.test(id))throw Error("任务标识无效");}
+function client(){
+ const base=process.env.POLARION_URL,token=process.env.POLARION_TOKEN;
+ if(!base||!token)throw Error("管理员尚未配置 Polarion 地址和 PAT");
+ return new Polarion(base,token,process.env.ITEM_ID_FIELD||"itemId");
+}
+export async function opinionRules(){await ensureSchema();return (await pool().query("SELECT value FROM opinion_settings WHERE id=1")).rows[0].value as OpinionRule[];}
+export async function opinionProjects(){const allowed=new Set((await opinionRules()).map(r=>r.project));return (await client().projects()).filter(p=>allowed.has(p.id));}
+export async function opinionDocuments(project:string){if(!(await opinionRules()).some(r=>r.project===project))throw Error('该项目尚未配置允许规则');return client().documents(project);}
+export async function opinionDocumentScope(project:string,document:string){
+ if(!document)throw Error('请先选择文档；旧任务请按文档重新上传');
+ const rules=(await opinionRules()).filter(r=>r.project===project),allowed=new Set(rules.map(r=>r.type));
+ if(!allowed.size)throw Error('该项目尚未配置允许规则');
+ const data=await client().documentItems(project,document),extra:Record<string,number>={};let eligible=0;
+ for(const i of data.items){const t=String(i.attributes.type||'未定义');if(allowed.has(t))eligible++;else extra[t]=(extra[t]||0)+1;}
+ return {...data,total:data.items.length,eligible,allowed:[...allowed],extra};
+}
+function requireMappable(scope:{total:number;eligible:number}){if(!scope.total)throw Error('文档不包含工作项，不能映射');if(!scope.eligible)throw Error('文档没有允许类型的工作项，不能映射');}
+export async function saveOpinionRules(value:unknown){
+ const rules=validateRules(value);await ensureSchema();const db=await pool().connect();
+ try{await db.query("BEGIN");await db.query("SELECT pg_advisory_xact_lock(8042412)");
+ if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("任务运行中，请等待完成后修改配置");
+ await db.query("UPDATE opinion_settings SET value=$1 WHERE id=1",[JSON.stringify(rules)]);await db.query("COMMIT");
+ }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
+ return rules;
+}
+export async function ownedJob(keyId:string,id:string){requireUUID(id);const r=await pool().query("SELECT * FROM opinion_jobs WHERE id=$1 AND key_id=$2 AND deleted_at IS NULL",[id,keyId]);if(!r.rowCount)throw Error("任务不存在或无权访问");return r.rows[0] as Job;}
+async function audit(job:Job,event:string,detail:unknown={}){await pool().query("INSERT INTO opinion_audit(key_id,job,event,detail) VALUES($1,$2,$3,$4)",[job.key_id,job.id,event,JSON.stringify(detail)]);}
+const message=(e:unknown)=>e instanceof Error?e.message:"处理失败";
+async function finish(job:Job,work:()=>Promise<void>,done="待操作"){
+ try{await work();await pool().query("UPDATE opinion_jobs SET state=CASE WHEN cancelled THEN '已暂停' ELSE $1 END WHERE id=$2",[done,job.id]);}
+ catch(e){await pool().query("UPDATE opinion_jobs SET state='失败',error=$1 WHERE id=$2",[message(e),job.id]);await audit(job,"任务失败",{error:message(e)});}
+}
+async function rowsFor(job:string,item:string):Promise<InputRow[]>{return (await pool().query("SELECT value FROM opinion_rows WHERE job=$1 AND item=$2 ORDER BY id",[job,item])).rows.map(r=>r.value);}
+export async function createOpinionJob(keyId:string,project:string,filename:string,bytes:Buffer,requestId:string,document:string){
+ await ensureSchema();requireUUID(requestId);if(!project||project.length>120)throw Error("请输入项目 ID");
+ if(!filename.toLowerCase().endsWith(".xlsx")||bytes.length>50*1024*1024||!bytes.length)throw Error("请选择不超过 50MB 的 XLSX 文件");
+ client();if(!(await opinionRules()).some(r=>r.project===project))throw Error("管理员尚未允许该项目");
+ const scope=await opinionDocumentScope(project,document);requireMappable(scope);
+ const digest=tokenHash(project+"\0"+document+"\0"+bytes.toString("base64"));
+ const db=await pool().connect();let job:Job;
+ try{await db.query("BEGIN");await db.query("SELECT pg_advisory_xact_lock(8042412)");await requireActiveKey(keyId,db);
+  const existing=await db.query("SELECT id,content_hash,deleted_at FROM opinion_jobs WHERE key_id=$1 AND request_id=$2",[keyId,requestId]);
+  if(existing.rowCount){if(existing.rows[0].deleted_at)throw Error('任务已删除，请重新创建任务');if(existing.rows[0].content_hash!==digest)throw Error("同一上传请求不能更换文件或项目");await db.query("COMMIT");return {id:existing.rows[0].id};}
+  const key=await db.query("SELECT total_uses-used_uses remaining FROM opinion_keys WHERE id=$1",[keyId]);if(key.rows[0].remaining<=0)throw Error("密钥剩余次数为 0，不能创建新任务");
+  if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("已有任务运行，请稍后重试");
+  const r=await db.query("INSERT INTO opinion_jobs(id,key_id,request_id,project,filename,content_hash,state,document,document_title) VALUES($1,$2,$3,$4,$5,$6,'解析中',$7,$8) RETURNING *",[randomUUID(),keyId,requestId,project,filename.slice(0,250),digest,document,scope.title]);job=r.rows[0];await db.query("COMMIT");
+ }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
+ void finish(job,()=>parseAndMatch(job,bytes));return {id:job.id};
+}
+async function parseAndMatch(job:Job,bytes:Buffer){
+ const dir=await mkdtemp(join(tmpdir(),"it-opinions-"));const filename=join(dir,"input.xlsx");
+ let count=0,headers:string[]|undefined,batch:InputRow[]=[];
+ async function flush(){if(!batch.length)return;const db=await pool().connect();try{await db.query("BEGIN");
+ await db.query("INSERT INTO opinion_rows(job,item,value) SELECT $1::uuid,v->>'item',v FROM jsonb_array_elements($2::jsonb) v",[job.id,JSON.stringify(batch)]);
+ await db.query("INSERT INTO opinion_items(job,item) SELECT DISTINCT $1::uuid,v->>'item' FROM jsonb_array_elements($2::jsonb) v ON CONFLICT DO NOTHING",[job.id,JSON.stringify(batch)]);
+ await db.query("COMMIT");batch=[];}catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}}
+ try{
+  await writeFile(filename,bytes);
+  for await(const row of readFirstSheet(filename)){
+   const vals=row.values.slice(1).map(v=>v&&typeof v==="object"?((v as {text?:string;result?:unknown}).text??(v as {result?:unknown}).result??""):v);
+   if(!headers){headers=vals.map(v=>String(v??"").trim());for(const h of ["需求标识","编号","评审结果","评审专家","检查说明"])if(headers.filter(x=>x===h).length!==1)throw Error("表头缺失或重复："+h);continue;}
+   if(!vals.some(v=>String(v??"").trim()))continue;
+   if(++count>500000)throw Error("单文件最多支持 50 万条意见");
+   try{batch.push({...normalize(Object.fromEntries(headers.map((h,i)=>[h,vals[i]]))),excelRow:row.number});}catch(e){throw Error(`第 ${row.number} 行：${message(e)}`);}
+   if(batch.length>=500)await flush();
+  }
+  await flush();if(!count)throw Error("第一张工作表没有数据");
+  const db=await pool().connect();try{
+   await db.query("BEGIN");const current=await db.query("SELECT charged FROM opinion_jobs WHERE id=$1 FOR UPDATE",[job.id]);
+   if(current.rows[0].charged)throw Error("任务已扣次，请勿重复解析");
+   const charged=await db.query("UPDATE opinion_keys k SET used_uses=used_uses+1 FROM tickets t WHERE k.id=$1 AND t.id=k.ticket_id AND t.status='已处理' AND used_uses<total_uses RETURNING k.id",[job.key_id]);
+   if(!charged.rowCount)throw Error("密钥已停用或没有剩余次数，未创建可用任务");
+   await db.query("UPDATE opinion_jobs SET charged=true,row_count=$1,state='匹配中' WHERE id=$2",[count,job.id]);
+   await db.query("INSERT INTO opinion_audit(key_id,job,event,detail) VALUES($1,$2,'解析成功并扣次',$3)",[job.key_id,job.id,JSON.stringify({rows:count})]);
+   await db.query("COMMIT");
+  }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
+ }catch(e){await pool().query("DELETE FROM opinion_rows WHERE job=$1",[job.id]);await pool().query("DELETE FROM opinion_items WHERE job=$1",[job.id]);throw e;}
+ finally{await rm(dir,{recursive:true,force:true});}
+ await matchItems(job);
+}
+async function matchItems(job:Job){
+ const polarion=client(),scope=await opinionDocumentScope(job.project,job.document);requireMappable(scope);
+ const byItem=new Map<string,WorkItem[]>();for(const data of scope.items){const value=String(data.attributes[polarion.field]??'').trim();if(value)byItem.set(value,[...(byItem.get(value)||[]),data]);}
+ const items=(await pool().query("SELECT item FROM opinion_items WHERE job=$1 ORDER BY item",[job.id])).rows;
+ for(const item of items){try{
+  await requireActiveKey(job.key_id);const found=byItem.get(item.item)||[];if(found.length!==1)throw Error(`所选文档内 itemId 精确匹配 ${found.length} 个工作项，不会匹配文档外的工作项`);
+  const d=found[0];if(!scope.allowed.includes(d.attributes.type))throw Error(`工作项类型 ${d.attributes.type} 不在允许范围，已拦截并忽略`);
+  await pool().query("UPDATE opinion_items SET id=$1,title=$2,status=$3,state='已匹配',error=NULL,preview=NULL,baseline=NULL WHERE job=$4 AND item=$5",[d.attributes.id||d.id.split('/').pop(),d.attributes.title||'',d.attributes.status??null,job.id,item.item]);
+ }catch(e){await pool().query("UPDATE opinion_items SET id=NULL,state='匹配失败',error=$1,preview=NULL,baseline=NULL,selected=false WHERE job=$2 AND item=$3",[message(e),job.id,item.item]);}}
+}
+function ruleFor(project:string,data:WorkItem,rules:OpinionRule[]){const r=rules.find(r=>r.project===project&&r.type===data.attributes.type);if(!r)throw Error(`未允许项目 ${project} 的类型 ${data.attributes.type}`);if(!r.statuses.includes(data.attributes.status))throw Error(`当前状态 ${data.attributes.status} 不允许；允许状态：${r.statuses.join(", ")}`);return r;}
+function contextFor(data:WorkItem,rule:OpinionRule){
+ const field=rule.assessorField||"countMember",raw=data.relationships?.[field]?.data??data.attributes[field];
+ const list=raw==null?[]:Array.isArray(raw)?raw:[raw];const assessors=[...new Set<string>(list.map((v:any)=>typeof v==='string'?v:v.id).filter(Boolean))];
+ const type=data.attributes.checklistType;return {assessors,template:rule.checklistTemplates?.[Array.isArray(type)?type[0]:type]||[]};
+}
+const snapshot=(data:WorkItem)=>hash({attributes:data.attributes,relationships:data.relationships});
+async function eachItem(job:Job,mode:"preview"|"import"){
+ const scope=await opinionDocumentScope(job.project,job.document);requireMappable(scope);
+ const members=new Set(scope.items.map(i=>i.id));
+ const polarion=client(),items=(await pool().query("SELECT * FROM opinion_items WHERE job=$1 AND selected ORDER BY item",[job.id])).rows;
+ for(const item of items){
+  if((await pool().query("SELECT cancelled FROM opinion_jobs WHERE id=$1",[job.id])).rows[0].cancelled)break;
+  if(mode==='import'&&['成功','无变化'].includes(item.state))continue;
+  try{
+   await requireActiveKey(job.key_id);if(!item.id)throw Error(item.error||"工作项未匹配");if(mode==='import'&&item.state!=='已预览')throw Error("请先生成有效预览");
+   const rules=await opinionRules(),fields=rules.filter(r=>r.project===job.project).map(r=>r.assessorField||'countMember');
+   const current=await polarion.get(job.project,item.id,fields);
+   if(!members.has(current.data.id)||current.data.relationships?.module?.data?.id!==job.project+'/'+job.document)throw Error('工作项不再属于所选文档，已拦截');
+   await pool().query("UPDATE opinion_items SET status=$1,title=$2 WHERE job=$3 AND item=$4",[current.data.attributes.status??null,current.data.attributes.title||'',job.id,item.item]);
+   const rule=ruleFor(job.project,current.data,rules);
+   if(String(current.data.attributes[polarion.field]??'').trim()!==item.item)throw Error("itemId 已改变，请重新匹配");
+   if(mode==='import'&&(snapshot(current.data)!==item.baseline||hash(rule)!==item.rule))throw Error("数据或规则在预览后变化，请重新预览");
+   const mapped=mapChanges(current.data.attributes.checklistResultData,await rowsFor(job.id,item.item),rule,contextFor(current.data,rule));
+   if(mode==='preview')await pool().query("UPDATE opinion_items SET state='已预览',error=NULL,baseline=$1,preview=$2,rule=$3 WHERE job=$4 AND item=$5",[snapshot(current.data),JSON.stringify(mapped.diffs),hash(rule),job.id,item.item]);
+   else if(!mapped.diffs.length)await pool().query("UPDATE opinion_items SET state='无变化',error=NULL WHERE job=$1 AND item=$2",[job.id,item.item]);
+   else{
+    await pool().query("INSERT INTO opinion_backups(job,item,before_data,after_data) VALUES($1,$2,$3,$4)",[job.id,item.item,JSON.stringify(current.data),JSON.stringify(mapped.value)]);
+    await pool().query("UPDATE opinion_items SET state='写入中' WHERE job=$1 AND item=$2",[job.id,item.item]);
+    await requireActiveKey(job.key_id);await polarion.patch(job.project,item.id,mapped.value,current.etag);
+    const actual=await polarion.get(job.project,item.id);
+    if(hash(actual.data.attributes.checklistResultData)!==hash(mapped.value))throw Error("写后核验不一致，可能已写入，请人工核验");
+    await pool().query("UPDATE opinion_items SET state='成功',error=NULL WHERE job=$1 AND item=$2",[job.id,item.item]);await audit(job,'写入成功',{item:item.item,id:item.id});
+   }
+  }catch(e){await pool().query("UPDATE opinion_items SET state=$1,error=$2,preview=NULL WHERE job=$3 AND item=$4",[mode==='import'?'导入异常（请核验）':'预览失败',message(e),job.id,item.item]);await audit(job,'处理异常',{item:item.item,error:message(e)});}
+  await new Promise(r=>setTimeout(r,50));
+ }
+}
+export async function startOpinionJob(keyId:string,id:string,mode:"preview"|"import"|"match"){
+ const preflight=await ownedJob(keyId,id);requireMappable(await opinionDocumentScope(preflight.project,preflight.document));
+ const db=await pool().connect();let job:Job;
+ try{await db.query("BEGIN");await db.query("SELECT pg_advisory_xact_lock(8042412)");await requireActiveKey(keyId,db);job=await ownedJob(keyId,id);
+  if(!job.charged)throw Error("该文件未成功解析，请重新上传");
+  if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("已有任务运行，请稍后重试");
+  await db.query("UPDATE opinion_jobs SET state=$1,error=NULL,cancelled=false WHERE id=$2",[mode==='preview'?'预览中':mode==='import'?'导入中':'匹配中',id]);
+  await db.query("INSERT INTO opinion_audit(key_id,job,event) VALUES($1,$2,$3)",[keyId,id,mode==='preview'?'开始预览':mode==='import'?'开始导入':'重试匹配']);await db.query("COMMIT");
+ }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
+ void finish(job,()=>mode==='match'?matchItems(job):eachItem(job,mode),mode==='import'?'导入结束（请查看明细）':'待操作');
+}
+export async function opinionJobItems(keyId:string,id:string,page:number){const job=await ownedJob(keyId,id);const [count,states,items]=await Promise.all([
+ pool().query("SELECT count(*)::int n FROM opinion_items WHERE job=$1",[id]),
+ pool().query("SELECT state,count(*)::int n FROM opinion_items WHERE job=$1 GROUP BY state",[id]),
+ pool().query("SELECT item,id,title,status,selected,state,error,preview IS NOT NULL AS has_preview FROM opinion_items WHERE job=$1 ORDER BY item LIMIT 50 OFFSET $2",[id,page*50])]);return {job,total:count.rows[0].n,counts:states.rows,items:items.rows};}
+export async function selectOpinionItems(keyId:string,id:string,input:{all?:boolean;item?:string;selected?:boolean}){const job=await ownedJob(keyId,id);if(active.includes(job.state))throw Error("任务运行中不能更改选择");if(typeof input.selected!=='boolean')throw Error("请选择工作项");await pool().query("UPDATE opinion_items SET selected=$1 WHERE job=$2 AND (NOT $1 OR id IS NOT NULL) AND ($3::boolean OR item=$4)",[input.selected,id,input.all===true,input.item||'']);}
+export async function deleteOpinionJob(keyId:string,id:string){const db=await pool().connect();try{await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042412)');const job=await ownedJob(keyId,id);if(active.includes(job.state))throw Error('任务运行中不能删除');if((await db.query('SELECT 1 FROM opinion_backups WHERE job=$1 LIMIT 1',[id])).rowCount)throw Error('此任务已有写入记录，为保留核验记录不能删除');await db.query('UPDATE opinion_jobs SET deleted_at=now() WHERE id=$1 AND key_id=$2',[id,keyId]);await db.query("INSERT INTO opinion_audit(key_id,job,event) VALUES($1,$2,'用户删除任务')",[keyId,id]);await db.query('COMMIT');}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}

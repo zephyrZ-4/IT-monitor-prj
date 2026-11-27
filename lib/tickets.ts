@@ -133,7 +133,12 @@ export async function createTicket(input: TicketInput, ip: string) {
 export async function lookupTicket(trackingCode: string, employeeId: string, type: TicketType = defaultTicketType) {
   await ensureSchema();
   const result = await pool().query(
-    "SELECT id,ticket_type,status,created_at,updated_at,admin_note FROM tickets WHERE tracking_code=$1 AND employee_id=$2 AND ticket_type=$3",
+    `SELECT t.id,t.ticket_type,t.status,t.created_at,t.updated_at,t.admin_note,
+     CASE WHEN t.status='已处理' THEN k.code END AS access_key,
+     CASE WHEN t.status='已处理' THEN k.total_uses END AS total_uses,
+     CASE WHEN t.status='已处理' THEN k.total_uses-k.used_uses END AS remaining
+     FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id
+     WHERE t.tracking_code=$1 AND t.employee_id=$2 AND t.ticket_type=$3`,
     [trackingCode.trim(), employeeId.trim(), type],
   );
   return result.rows[0] ?? null;

@@ -1,6 +1,7 @@
 export const ticketTypes = {
   "cluster-resource": { label: "集群资源工单", href: "/tickets/new", icon: "▤", hasItems: true },
   "polarion-user": { label: "Polarion 用户申请工单", href: "/tickets/polarion", icon: "♙", hasItems: false },
+  "opinion-access": { label: "意见填写工单", href: "/tickets/opinion", icon: "✎", hasItems: false },
 } as const;
 
 export type TicketType = keyof typeof ticketTypes;

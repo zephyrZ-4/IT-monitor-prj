@@ -1,5 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { randomBytes, scryptSync } from "node:crypto";
+import { opinionSchema } from "./opinion-schema";
+import { historySchema } from "./history-schema";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -132,11 +134,13 @@ async function createSchema(client: PoolClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_tickets_type_created ON tickets(ticket_type, created_at DESC);
   `);
+  await client.query(opinionSchema);
+  await client.query(historySchema);
   const exists = await client.query("SELECT 1 FROM admins LIMIT 1");
   if (!exists.rowCount) {
     const username = process.env.ADMIN_USERNAME || "admin";
     const password = process.env.ADMIN_PASSWORD;
-    if (!password || password.length < 12) throw new Error("首次启动需要设置至少 12 位的 ADMIN_PASSWORD");
+    if (!password || password.length < 8) throw new Error("首次启动需要设置至少 8 位的 ADMIN_PASSWORD");
     await client.query("INSERT INTO admins (username, password_hash) VALUES ($1, $2)", [username, passwordHash(password)]);
   }
 }
