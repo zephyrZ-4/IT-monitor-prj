@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { randomBytes, scryptSync } from "node:crypto";
+import { DEFAULT_POLARION_CATEGORIES } from "@/lib/ticket-types";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -108,6 +109,21 @@ async function createSchema(client: PoolClient): Promise<void> {
       handled_by BIGINT REFERENCES admins(id)
     );
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ticket_type TEXT NOT NULL DEFAULT 'cluster-resource';
+    ALTER TABLE tickets ADD COLUMN IF NOT EXISTS details JSONB NOT NULL DEFAULT '{}';
+    CREATE TABLE IF NOT EXISTS ticket_settings (
+      id INTEGER PRIMARY KEY CHECK (id=1),
+      options JSONB NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS ticket_images (
+      id UUID PRIMARY KEY,
+      ticket_id UUID NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 3),
+      filename TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      data BYTEA NOT NULL,
+      UNIQUE (ticket_id, position)
+    );
     CREATE TABLE IF NOT EXISTS ticket_additional_applicants (
       ticket_id UUID NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
       position INTEGER NOT NULL CHECK (position >= 2),
@@ -132,6 +148,9 @@ async function createSchema(client: PoolClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_tickets_created ON tickets(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_tickets_type_created ON tickets(ticket_type, created_at DESC);
   `);
+  await client.query("INSERT INTO ticket_settings (id,options) VALUES (1,$1) ON CONFLICT (id) DO NOTHING", [
+    JSON.stringify({ polarionProjects: [], polarionCategories: DEFAULT_POLARION_CATEGORIES, clusterApprovers: ["张三"] }),
+  ]);
   const exists = await client.query("SELECT 1 FROM admins LIMIT 1");
   if (!exists.rowCount) {
     const username = process.env.ADMIN_USERNAME || "admin";

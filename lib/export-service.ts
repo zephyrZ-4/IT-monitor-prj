@@ -7,14 +7,15 @@ import { enrichUsers, metrics, type AnalysisRow } from "@/lib/analytics";
 import { dashboard, ticketExportRecords, userDetail, type Batch, type UserView } from "@/lib/data";
 import { exportColumnLabel, exportDefinition, exportViews, type ExportUnit, type ExportView } from "@/lib/export-schema";
 import { formatDate, utilization } from "@/lib/format";
-import { isTicketType, ticketTypeLabel, ticketTypes } from "@/lib/ticket-types";
+import { isTicketType, ticketCategories, ticketTypeLabel } from "@/lib/ticket-types";
+import { ticketListFilter } from "@/lib/ticket-list";
 import { platformConfig } from "@/lib/platform-config";
 
 type Value = string | number | null;
 type Row = Record<string, Value>;
 export class ExportError extends Error {}
 const sheetLimit = 100_000;
-const supportedQuery = ["q", "batch", "volume", "threshold", "group", "status", "issue", "sort", "order", "compare", "kind", "start", "end", "gb", "intervals", "scope", "account", "type"];
+const supportedQuery = ["q", "batch", "volume", "threshold", "group", "status", "issue", "sort", "order", "compare", "kind", "start", "end", "gb", "intervals", "scope", "account", "type", "category"];
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function parseExportRequest(body: unknown) {
@@ -92,13 +93,12 @@ async function exportData(request: Request) {
     if (wants("accounts")) rows.accounts = [storage(data.user)];
     if (wants("history")) rows.history = data.history.map(row => ({ ...storage({ ...row, account }), batch: row.id, date: formatDate(row.imported_at) }));
   } else if (view === "tickets") {
-    const status = queryValue(query, "status");
-    const requested = queryValue(query, "type");
-    const type = isTicketType(requested) ? requested : "";
-    const data = await ticketExportRecords(status, { items: wants("items"), applicants: wants("applicants") }, type);
-    notes.push(["工单类型", type ? ticketTypeLabel(type) : "全部"], ["工单状态", status || "全部"]);
-    if (wants("tickets")) rows.tickets = data.rows.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), date: formatDate(row.created_at), applicant: row.applicant_name, employee: row.employee_id, status: row.status, count: ticketTypes[row.ticket_type]?.hasItems ? row.item_count : null, applicantCount: row.applicant_count, note: row.admin_note }));
-    if (wants("items")) rows.items = data.items.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), position: row.position, account: row.account, field: row.field, volume: row.volume, requested: row.requested_value, reason: row.reason }));
+    const filter = ticketListFilter(query);
+    const { category, type, status } = filter;
+    const data = await ticketExportRecords(filter, { items: wants("items"), applicants: wants("applicants") });
+    notes.push(["工单大类", category ? ticketCategories[category].label : "全部"], ["工单类型", type ? ticketTypeLabel(type) : "全部"], ["工单状态", status || "全部"]);
+    if (wants("tickets")) rows.tickets = data.rows.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), date: formatDate(row.created_at), applicant: row.applicant_name, employee: row.employee_id, status: row.status, count: row.ticket_type !== "polarion-user" ? row.item_count : null, applicantCount: row.applicant_count, project: row.details.project ?? null, category: row.details.category ?? null, account: row.details.account ?? null, description: row.details.description ?? null, approver: row.details.approver ?? null, images: row.image_names, note: row.admin_note }));
+    if (wants("items")) rows.items = data.items.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), position: row.position, account: row.account, field: row.field, volume: row.volume, requested: row.requested_value, reason: row.reason, name: row.name, project: row.project, actualUser: row.actual_user }));
     if (wants("applicants")) rows.applicants = data.applicants.map(row => ({ code: row.tracking_code, position: row.position, applicant: row.applicant_name, employee: row.employee_id }));
   } else if (view === "activity") {
     const data = await loadActivity(query), f = data.filters;

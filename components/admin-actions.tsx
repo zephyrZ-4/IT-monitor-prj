@@ -38,7 +38,7 @@ export function TicketDecision({ id, initialStatus, initialNote }: { id: string;
       const response = await fetch(`/api/admin/tickets/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, note }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "保存失败");
-      setMessage("处理状态已保存。业务数据会在下一次导入后更新。"); router.refresh();
+      setMessage("处理结果已保存。"); router.refresh();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "保存失败"); }
     finally { setBusy(false); }
   }

@@ -59,7 +59,7 @@ export function ExportPanel({ view, query, accounts, defaultUnit = "GB", title =
   }
 
   return <details className="card export-panel">
-    <summary className="card-head"><span><strong>{title}</strong><small>按筛选结果选择账号、工作表和列</small></span><span aria-hidden="true" className="export-chevron">▾</span></summary>
+    <summary className="card-head"><span><strong>{title}</strong><small>{view === "tickets" ? "按筛选结果选择工作表和列" : "按筛选结果选择账号、工作表和列"}</small></span><span aria-hidden="true" className="export-chevron">▾</span></summary>
     <div className="card-body">
       <div className="toolbar export-toolbar">
         <label className="field"><span>导出范围</span><select className="select" value={scope} onChange={event => chooseScope(event.target.value === "selected" ? "selected" : "all")}>

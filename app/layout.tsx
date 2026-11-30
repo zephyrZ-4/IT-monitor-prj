@@ -8,7 +8,11 @@ export const dynamic = "force-dynamic";
 
 export function generateMetadata(): Metadata {
   const { name } = platformConfig();
-  return { title: name, description: `${name} · 数据查询、分析与工单服务` };
+  return {
+    title: name,
+    description: `${name} · 数据查询、分析与工单服务`,
+    icons: { icon: { url: "/platform-icon.png", type: "image/png", sizes: "64x64" } },
+  };
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

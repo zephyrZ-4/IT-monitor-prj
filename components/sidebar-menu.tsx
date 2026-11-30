@@ -4,14 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { analysisSections, ticketMenuGroups } from "@/lib/navigation";
 
-export function SidebarMenu({ admin }: { admin: boolean }) {
+export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pendingTickets?: number }) {
   const pathname = usePathname();
-  const ticketRoute = pathname.startsWith("/tickets/") || pathname === "/admin/tickets" || pathname.startsWith("/admin/tickets/");
-  const currentModule = ticketRoute ? "tickets" : pathname.startsWith("/admin") ? "system" : "cluster";
+  const currentModule = pathname.startsWith("/admin") ? "system" : pathname.startsWith("/tickets/") ? "tickets" : "cluster";
   const modules = [
     { id: "tickets", label: "工单", groups: ticketMenuGroups, links: [
       { href: "/tickets/lookup", label: "工单查询", icon: "⌕" },
-      ...(admin ? [{ href: "/admin/tickets", label: "工单处理", icon: "☑" }] : []),
     ] },
     { id: "cluster", label: "集群数据", groups: [], links: [
       { href: "/", label: "数据总览", icon: "◫" },
@@ -19,6 +17,10 @@ export function SidebarMenu({ admin }: { admin: boolean }) {
     ] },
     { id: "system", label: "系统管理", groups: [], links: [
       { href: admin ? "/admin" : "/admin/login", label: admin ? "数据导入" : "管理员登录", icon: "⇧" },
+      ...(admin ? [
+        { href: "/admin/tickets?status=" + encodeURIComponent("待处理"), label: "待处理工单 " + pendingTickets, icon: "☑" },
+        { href: "/admin/ticket-settings", label: "工单配置", icon: "⚙" },
+      ] : []),
     ] },
   ];
 
@@ -37,7 +39,7 @@ export function SidebarMenu({ admin }: { admin: boolean }) {
             </Link>)}
           </nav>
         </details>)}
-        {links.map(({ href, label: text, icon }) => <Link key={href} href={href} className="side-link" aria-current={pathname === href ? "page" : undefined}>
+        {links.map(({ href, label: text, icon }) => <Link key={href} href={href} className="side-link" aria-current={pathname === href.split("?")[0] || (href.startsWith("/admin/tickets?") && pathname.startsWith("/admin/tickets/")) ? "page" : undefined}>
           <span aria-hidden="true">{icon}</span>{text}
         </Link>)}
       </nav>

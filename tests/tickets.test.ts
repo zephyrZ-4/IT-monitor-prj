@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { validateTicket } from "../lib/tickets";
+import { readTicketImages } from "../lib/ticket-images";
+import { validateTicketOptions } from "../lib/ticket-settings";
+import { exportDefinition } from "../lib/export-schema";
+import { ticketMenuGroups } from "../lib/navigation";
+import { isTicketId, ticketTypeLabel, ticketTypesForCategory } from "../lib/ticket-types";
+import { ticketDetail } from "../lib/data";
+
+const applicant = { applicantName: "测试提单人", employeeId: "00001" };
+const application = { name: "测试姓名", project: "项目A", actualUser: "测试使用人" };
+const info = { account: "test", field: "状态", requestedValue: "停用", reason: "项目结束" };
+
+test("菜单和查询的类型名称、顺序符合两类七种工单，历史工单排在最后", () => {
+  const cluster = ["信息变更", "账号申请", "资源调整", "问题处理"];
+  const polarion = ["用户申请", "密码找回", "工作处理"];
+  assert.deepEqual(ticketMenuGroups.find(group => group.id === "cluster")?.links.map(entry => entry.label), cluster);
+  assert.deepEqual(ticketMenuGroups.find(group => group.id === "polarion")?.links.map(entry => entry.label), polarion);
+  assert.deepEqual(ticketTypesForCategory("cluster").map(([, entry]) => entry.label), [...cluster, "资源工单（历史）"]);
+  assert.deepEqual(ticketTypesForCategory("polarion").map(([, entry]) => entry.label), polarion);
+  assert.equal(ticketTypesForCategory("cluster")[0][0], "cluster-user-change");
+  assert.equal(ticketTypeLabel("cluster-user-change"), "集群 · 信息变更");
+});
+
+test("无效的工单和图片编号返回不存在，避免进入 UUID 数据库查询", async () => {
+  assert.equal(isTicketId("11111111-1111-1111-1111-111111111111"), true);
+  assert.equal(isTicketId("1".repeat(36)), false);
+  assert.equal(isTicketId("not-an-id"), false);
+  assert.equal(await ticketDetail("not-an-id"), null);
+});
+
+test("Polarion 用户申请保留多人申请和工号去重", () => {
+  assert.equal(validateTicket({ ...applicant, type: "polarion-user", additionalApplicants: [{ applicantName: "第二人", employeeId: "00002" }] }).additionalApplicants?.length, 1);
+  assert.throws(() => validateTicket({ ...applicant, type: "polarion-user", additionalApplicants: [applicant] }), /重复/);
+});
+
+test("集群账号申请接受十项，拒绝十一项及不完整事项", () => {
+  const body = { ...applicant, type: "cluster-account", details: { applications: Array.from({ length: 10 }, () => ({ ...application })) } };
+  assert.equal(validateTicket(body).details?.applications?.length, 10);
+  assert.throws(() => validateTicket({ ...body, details: { applications: [...body.details.applications, application] } }), /1–10/);
+  assert.throws(() => validateTicket({ ...body, details: { applications: [{ ...application, project: "" }] } }), /项目/);
+});
+
+test("用户信息变更限制三个字段，旧资源工单仍可读取原四字段提交格式", () => {
+  assert.equal(validateTicket({ ...applicant, type: "cluster-user-change", items: [info] }).items[0].field, "状态");
+  const quota = { ...info, field: "限额", volume: "home", requestedValue: "100 GB" };
+  assert.throws(() => validateTicket({ ...applicant, type: "cluster-user-change", items: [quota] }), /只支持/);
+  assert.equal(validateTicket({ ...applicant, items: [quota] }).items[0].field, "限额");
+});
+
+test("密码找回只收单个申请人且必须选择项目", () => {
+  const body = { ...applicant, type: "polarion-password", details: { project: "项目A" } };
+  assert.equal(validateTicket(body).details?.project, "项目A");
+  assert.throws(() => validateTicket({ ...body, additionalApplicants: [applicant] }), /一位/);
+  assert.throws(() => validateTicket({ ...body, details: {} }), /所在项目/);
+  assert.throws(() => validateTicket({ ...body, items: [info] }), /一个/);
+});
+
+test("资源调整要求审批人，问题处理和工作处理各有独立必填项", () => {
+  const resource = { ...applicant, type: "cluster-adjustment", details: { account: "test", description: "调整资源" } };
+  assert.throws(() => validateTicket(resource), /审批人/);
+  assert.equal(validateTicket({ ...resource, details: { ...resource.details, approver: "张三" } }).details?.approver, "张三");
+  assert.equal(validateTicket({ ...resource, type: "cluster-problem" }).details?.description, "调整资源");
+  const work = { ...applicant, type: "polarion-work", details: { project: "项目A", category: "其他问题", description: "故障描述" } };
+  assert.equal(validateTicket(work).details?.category, "其他问题");
+  assert.throws(() => validateTicket({ ...work, details: { ...work.details, applications: [application] } }), /一个/);
+});
+
+test("后台配置去除首尾空格并拒绝重复和无效列表", () => {
+  assert.deepEqual(validateTicketOptions({ polarionProjects: [" 项目A "], polarionCategories: [], clusterApprovers: ["张三"] }).polarionProjects, ["项目A"]);
+  assert.throws(() => validateTicketOptions({ polarionProjects: ["项目A", " 项目A "], polarionCategories: [], clusterApprovers: [] }), /重复/);
+  assert.throws(() => validateTicketOptions({ polarionProjects: "项目A", polarionCategories: [], clusterApprovers: [] }), /列表/);
+});
+
+test("图片按内容识别，限制数量大小并拒绝伪装图片", async () => {
+  const png = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0])], "截图.png", { type: "image/png" });
+  assert.equal((await readTicketImages([png, png, png]))[0].contentType, "image/png");
+  await assert.rejects(readTicketImages([png, png, png, png]), /3 张/);
+  await assert.rejects(readTicketImages([new File(["<svg/>"], "image.png", { type: "image/png" })]), /图片格式/);
+  await assert.rejects(readTicketImages([new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png")]), /5 MB/);
+});
+
+test("各工单的导出工作表匹配实际内容", () => {
+  assert.ok(exportDefinition("tickets", "cluster-account").sheets.some(sheet => sheet.key === "items"));
+  assert.ok(!exportDefinition("tickets", "cluster-account").sheets.some(sheet => sheet.key === "applicants"));
+  assert.ok(exportDefinition("tickets", "polarion-user").sheets.some(sheet => sheet.key === "applicants"));
+  assert.ok(!exportDefinition("tickets", "polarion-work").sheets.some(sheet => sheet.key === "items" || sheet.key === "applicants"));
+});

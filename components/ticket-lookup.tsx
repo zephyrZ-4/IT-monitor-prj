@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { formatDate } from "@/lib/format";
-import { isTicketType, ticketTypeEntries, ticketTypeLabel, ticketTypes, type TicketType } from "@/lib/ticket-types";
+import { isTicketType, ticketTypes, ticketCategoryEntries, ticketTypesForCategory, ticketTypeLabel, type TicketType, type TicketCategory } from "@/lib/ticket-types";
 
 export function TicketLookup({ initialType }: { initialType: TicketType }) {
   const [type, setType] = useState<TicketType>(initialType);
+  const category = ticketTypes[type].category;
+  const availableTypes = ticketTypesForCategory(category);
   const [trackingCode, setTrackingCode] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [result, setResult] = useState<{ ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string } | null>(null);
@@ -25,11 +27,16 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
     <div className="card">
       <div className="card-head"><h2>查询工单</h2></div>
       <div className="card-body"><form onSubmit={search} className="toolbar ticket-query">
+        <label className="field"><span>工单大类</span><select className="select" name="category" value={category} disabled={busy} onChange={event => {
+          const nextCategory = event.target.value as TicketCategory;
+          setType(ticketTypesForCategory(nextCategory)[0][0]);
+          setResult(null); setError("");
+        }}>{ticketCategoryEntries.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
         <label className="field"><span>工单类型</span><select className="select" name="type" value={type} disabled={busy} onChange={event => {
           if (isTicketType(event.target.value)) { setType(event.target.value); setResult(null); setError(""); }
-        }}>{ticketTypeEntries.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
-        <label className="field"><span>查询编号</span><input className="input" value={trackingCode} onChange={event => setTrackingCode(event.target.value)} placeholder="提交后获得的编号" maxLength={100} required/></label>
-        <label className="field"><span>申请人工号</span><input className="input" value={employeeId} onChange={event => setEmployeeId(event.target.value)} placeholder="请输入工号" maxLength={60} required/></label>
+        }}>{availableTypes.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
+        <label className="field"><span>查询编号</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); setResult(null); setError(""); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy} required/></label>
+        <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); setResult(null); setError(""); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
         <button className="btn primary" disabled={busy}>{busy ? "查询中…" : "查询"}</button>
       </form>{type === "polarion-user" && <p className="muted">多人申请请使用第一位申请人的工号查询。</p>}</div>
     </div>
@@ -40,7 +47,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <div><dt>提交时间</dt><dd>{formatDate(result.created_at)}</dd></div>
         <div><dt>最近处理时间</dt><dd>{formatDate(result.updated_at)}</dd></div>
         <div><dt>管理员备注</dt><dd>{result.admin_note || "暂无"}</dd></div>
-      </dl><p className="muted">{ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
+      </dl><p className="muted">{result.ticket_type.startsWith("cluster-") ? "集群数据以管理员下一次导入的源系统文件为准。" : "请留意工单状态和管理员备注。"}</p></div>
     </div>}
   </>;
 }

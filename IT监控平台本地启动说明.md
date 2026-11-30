@@ -56,7 +56,7 @@ pnpm exec next dev --hostname 127.0.0.1 --port 3100
 
 ## 上次自动启动的过程
 
-上次在 Windows 启动虚拟机后，先启动了现有数据库容器，再用 Python 和 Paramiko 在后台建立 SSH 隧道。临时启动器从容器读取数据库账号与密码，通过进程环境变量传给 Windows 上的 Next.js。上面的手动步骤对应同一套连接配置，临时启动器位于项目的 `.next/preview-local/run.py`，清理构建缓存后可按手动步骤重新启动。
+上次在 Windows 启动虚拟机后，先启动了现有数据库容器，再用 Python 和 Paramiko 在后台建立 SSH 隧道。临时启动器从容器读取数据库账号与密码，通过进程环境变量传给 Windows 上的 Next.js。上面的手动步骤对应同一套连接配置，临时启动器现位于项目的 `node_modules/.cache/cluster-preview/run.py`，日志也保存在该目录。这样生产构建清理 `.next` 时可以正常完成。重新安装依赖后，可按手动步骤启动。
 
 ## 常见问题
 

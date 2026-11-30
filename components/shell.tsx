@@ -2,13 +2,20 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { SidebarMenu } from "@/components/sidebar-menu";
 import { platformConfig } from "@/lib/platform-config";
+import { getAdmin } from "@/lib/auth";
+import { ticketCounts } from "@/lib/data";
 
-export function Shell({ title, subtitle, children, admin = false }: { title: string; subtitle?: string; children: ReactNode; admin?: boolean }) {
+export async function Shell({ title, subtitle, children, admin = false }: { title: string; subtitle?: string; children: ReactNode; admin?: boolean }) {
   const platform = platformConfig();
+  const authenticated = admin || Boolean(await getAdmin());
+  const counts = authenticated ? await ticketCounts() : null;
   return <div className="app-shell">
     <aside className="sidebar">
-      <Link href="/" className="brand" title={platform.name}><span className="brand-mark">▦</span><span className="brand-name"><span className="brand-title">{platform.name}</span>{platform.subtitle && <small>{platform.subtitle}</small>}</span></Link>
-      <SidebarMenu admin={admin}/>
+      <Link href="/" className="brand" title={platform.name}>
+        <img className="brand-mark" src="/platform-icon.png" alt="" width={32} height={32}/>
+        <span className="brand-name"><span className="brand-title">{platform.name}</span>{platform.subtitle && <small>{platform.subtitle}</small>}</span>
+      </Link>
+      <SidebarMenu admin={authenticated} pendingTickets={counts?.pending}/>
       <div className="sidebar-foot"><span className="online-dot"/> 内网数据服务</div>
     </aside>
     <div className="main-area">

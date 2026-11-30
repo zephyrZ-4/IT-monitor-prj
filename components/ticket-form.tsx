@@ -63,7 +63,7 @@ export function TicketForm({ type, accounts = [], initialAccount = "" }: { type:
   }
 
   if (trackingCode) return <div className="card"><div className="card-body"><h2>工单提交成功</h2><p>已提交「{ticketTypes[type].label}」{isPolarion ? "，共 " + (additional.length + 1) + " 人" : ""}。请保存查询编号，之后可配合{isPolarion ? "第一位申请人的工号" : "工号"}查看处理状态。</p><div className="notice"><strong style={{ fontSize: 20, letterSpacing: 2 }}>{trackingCode}</strong></div><Link className="btn primary" href={"/tickets/lookup?type=" + type}>查询工单</Link></div></div>;
-  return <form onSubmit={submit}>
+  return <form onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
     <div className="card">
       <div className="card-head"><h2>{isPolarion ? "申请人名单" : "申请人信息"}</h2><span className="muted">{isPolarion ? "每单最多 " + MAX_POLARION_APPLICANTS + " 人 · 无需登录" : "无需登录"}</span></div>
       <div className="card-body">
@@ -90,14 +90,14 @@ export function TicketForm({ type, accounts = [], initialAccount = "" }: { type:
     {hasItems && <div className="card"><div className="card-head"><h2>修改事项</h2><span className="muted">每单最多 10 项</span></div><div className="card-body"><div className="notice">提交工单后，管理员会在软件系统或存储系统手动处理。网站数据会在下一次导入后更新。</div>
       {items.map((item, index) => <div className="ticket-item" key={index}><div className="ticket-item-head"><span>事项 {index + 1}</span>{items.length > 1 && <button className="btn danger" type="button" onClick={() => setItems(items.filter((_, position) => position !== index))}>删除</button>}</div><div className="field-grid">
         <div className="field"><label>用户账号 *</label><select className="select" value={item.account} onChange={(event) => update(index, { account: event.target.value, requestedValue: "" })} required><option value="">请选择账号</option>{accounts.map((user) => <option key={user.account} value={user.account}>{user.account}</option>)}</select></div>
-        <div className="field"><label>修改字段 *</label><select className="select" value={item.field} onChange={(event) => update(index, { field: event.target.value as TicketField, volume: "", requestedValue: "" })}><option>所属部门</option><option>状态</option><option>实际使用人</option><option>限额</option></select></div>
+        <div className="field"><label>修改字段 *</label><select className="select" value={item.field} onChange={(event) => update(index, { field: event.target.value as TicketField, volume: "", requestedValue: "" })}><option>所属部门</option><option>状态</option><option>实际使用人</option>{type !== "cluster-user-change" && <option>限额</option>}</select></div>
         {item.field === "限额" && <div className="field"><label>目录 *</label><select className="select" value={item.volume} onChange={(event) => update(index, { volume: event.target.value as "home" | "data" })} required><option value="">请选择目录</option><option value="home">home</option><option value="data">data</option></select></div>}
         <div className="field"><label>当前值（最新导入）</label><output className="input current-value" aria-live="polite">{currentValue(accountByName.get(item.account), item)}</output></div>
         <div className="field"><label>期望修改为 *</label><input className="input" value={item.requestedValue} onChange={(event) => update(index, { requestedValue: event.target.value })} placeholder={item.field === "限额" ? "例如 2 TB 或 500 GB" : "请输入期望值"} maxLength={200} required/></div>
       </div><div className="field" style={{ marginTop: 15 }}><label>申请原因 *</label><textarea className="textarea" value={item.reason} onChange={(event) => update(index, { reason: event.target.value })} maxLength={1000} required/></div></div>)}
-      <button className="btn" type="button" disabled={items.length >= 10} onClick={() => setItems([...items, newItem()])}>＋ 添加事项</button>
+      <button className="btn" type="button" disabled={items.length >= 10} onClick={() => setItems(current => current.length >= 10 ? current : [...current, newItem()])}>＋ 添加事项</button>
     </div></div>}
     {error && <div className="notice error" role="alert">{error}</div>}
     <div className="form-actions"><Link className="btn" href="/">取消</Link><button className="btn primary" type="submit" disabled={busy}>{busy ? "提交中…" : hasItems ? "提交工单" : "申请"}</button></div>
-  </form>;
+  </fieldset></form>;
 }

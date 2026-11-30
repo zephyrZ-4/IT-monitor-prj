@@ -69,8 +69,8 @@ export const exportViews = {
     { key: "history", label: "用量与限额历史", columns: [col("batch", "批次"), col("date", "导入时间"), ...identity, ...bothVolumes] },
   ] },
   tickets: { title: "工单列表", sheets: [
-    { key: "tickets", label: "工单列表", columns: [col("code", "查询编号"), col("type", "工单类型"), col("date", "提交时间"), col("applicant", "首位申请人"), col("employee", "首位工号"), col("status", "工单状态"), col("count", "事项数"), col("applicantCount", "申请人数"), col("note", "处理备注")] },
-    { key: "items", label: "工单事项", columns: [col("code", "查询编号"), col("type", "工单类型"), col("position", "序号"), col("account", "账号"), col("field", "字段"), col("volume", "目录"), col("requested", "期望修改值"), col("reason", "申请原因")], optional: true },
+    { key: "tickets", label: "工单列表", columns: [col("code", "查询编号"), col("type", "工单类型"), col("date", "提交时间"), col("applicant", "提单人 / 首位申请人"), col("employee", "查询工号"), col("status", "工单状态"), col("count", "事项数"), col("applicantCount", "申请人数"), col("project", "所在项目"), col("category", "问题类型"), col("account", "集群账户名称"), col("description", "详细描述"), col("approver", "线下审批人"), col("images", "图片附件名称"), col("note", "处理备注")] },
+    { key: "items", label: "工单事项", columns: [col("code", "查询编号"), col("type", "工单类型"), col("position", "序号"), col("name", "姓名"), col("project", "项目"), col("actualUser", "实际使用人"), col("account", "账号"), col("field", "字段"), col("volume", "目录"), col("requested", "期望修改值"), col("reason", "申请原因")], optional: true },
     { key: "applicants", label: "Polarion 申请人名单", columns: [col("code", "查询编号"), col("position", "序号"), col("applicant", "姓名"), col("employee", "工号")], optional: true },
   ] },
 } satisfies Record<string, ExportViewDefinition>;
@@ -79,11 +79,11 @@ export type ExportView = keyof typeof exportViews;
 export type ExportUnit = "GB" | "TB";
 export function exportDefinition(view: ExportView, type?: string): ExportViewDefinition {
   const definition: ExportViewDefinition = exportViews[view];
-  if (view === "tickets" && isTicketType(type) && !ticketTypes[type].hasItems) {
-    return { ...definition, sheets: definition.sheets.filter(sheet => sheet.key !== "items").map(sheet => ({ ...sheet, optional: false, columns: sheet.columns.filter(column => column.key !== "count") })) };
-  }
-  if (view === "tickets" && type === "cluster-resource") {
-    return { ...definition, sheets: definition.sheets.filter(sheet => sheet.key !== "applicants").map(sheet => ({ ...sheet, columns: sheet.columns.filter(column => column.key !== "applicantCount") })) };
+  if (view === "tickets" && isTicketType(type)) {
+    const hasItems = ticketTypes[type].hasItems || type === "cluster-account";
+    return { ...definition, sheets: definition.sheets.filter(sheet => (sheet.key !== "items" || hasItems) && (sheet.key !== "applicants" || type === "polarion-user")).map(sheet => ({
+      ...sheet, columns: sheet.columns.filter(column => (column.key !== "applicantCount" || type === "polarion-user") && (column.key !== "count" || type !== "polarion-user")),
+    })) };
   }
   return definition;
 }

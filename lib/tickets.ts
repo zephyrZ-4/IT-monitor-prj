@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, pool } from "@/lib/db";
 import { latestBatch } from "@/lib/data";
-import { defaultTicketType, isTicketType, MAX_POLARION_APPLICANTS, ticketTypes, type TicketType } from "@/lib/ticket-types";
+import { defaultTicketType, isTicketType, MAX_POLARION_APPLICANTS, MAX_TICKET_IMAGES, ticketSupportsImages, ticketTypes, type TicketType, type TicketDetails, type TicketOptions } from "@/lib/ticket-types";
+import type { TicketImage } from "@/lib/ticket-images";
 
 export const TICKET_FIELDS = ["所属部门", "状态", "实际使用人", "限额"] as const;
 export type TicketField = (typeof TICKET_FIELDS)[number];
@@ -20,6 +21,7 @@ export interface TicketInput {
   employeeId: string;
   items: TicketItemInput[];
   additionalApplicants?: ApplicantInput[];
+  details?: TicketDetails;
   website?: string;
 }
 
@@ -40,6 +42,33 @@ export function validateTicket(body: unknown): TicketInput {
   const applicantName = bounded(source.applicantName, "申请人姓名", 60);
   const employeeId = bounded(source.employeeId, "工号", 60);
   const website = typeof source.website === "string" ? source.website : "";
+  if (type !== "polarion-user" && source.additionalApplicants !== undefined) throw new Error("此类工单只填写一位提单人");
+  if (!["cluster-resource", "cluster-user-change", "polarion-user"].includes(type)) {
+    if (source.items !== undefined && (!Array.isArray(source.items) || source.items.length)) throw new Error("此类工单仅提交一个申请或问题");
+    if (!source.details || typeof source.details !== "object" || Array.isArray(source.details)) throw new Error("请填写工单详情");
+    const values = source.details as Record<string, unknown>;
+    const details: TicketDetails = {};
+    if (type === "cluster-account") {
+      if (!Array.isArray(values.applications) || values.applications.length < 1 || values.applications.length > 10) throw new Error("每单须包含 1–10 条账号申请");
+      details.applications = values.applications.map((raw, index) => {
+        if (!raw || typeof raw !== "object") throw new Error("账号申请事项无效");
+        const item = raw as Record<string, unknown>;
+        return {
+          name: bounded(item.name, `第 ${index + 1} 项姓名`, 60),
+          project: bounded(item.project, `第 ${index + 1} 项项目`, 200),
+          actualUser: bounded(item.actualUser, `第 ${index + 1} 项实际使用人`, 200),
+        };
+      });
+    } else {
+      if (values.applications !== undefined) throw new Error("此类工单仅提交一个申请或问题");
+      if (type === "polarion-password" || type === "polarion-work") details.project = bounded(values.project, "所在项目", 200);
+      else details.account = bounded(values.account, "集群账户名称", 100);
+      if (type === "polarion-work") details.category = bounded(values.category, "问题类型", 200);
+      if (type === "cluster-adjustment") details.approver = bounded(values.approver, "审批人", 200);
+      if (type !== "polarion-password") details.description = bounded(values.description, "详细描述", 10000);
+    }
+    return { type, applicantName, employeeId, items: [], details, website };
+  }
   if (!ticketTypes[type].hasItems) {
     if (source.items !== undefined && (!Array.isArray(source.items) || source.items.length)) throw new Error("此类工单不需要填写资源修改项");
     const extra = source.additionalApplicants;
@@ -66,6 +95,7 @@ export function validateTicket(body: unknown): TicketInput {
     const account = bounded(item.account, `第 ${index + 1} 条账号`, 100);
     const field = item.field;
     if (!TICKET_FIELDS.includes(field as TicketField)) throw new Error(`第 ${index + 1} 条字段不允许申请`);
+    if (type === "cluster-user-change" && field === "限额") throw new Error("信息变更只支持所属部门、状态和实际使用人");
     const volume = field === "限额" ? item.volume : null;
     if (field === "限额" && volume !== "home" && volume !== "data") throw new Error(`第 ${index + 1} 条限额申请须选择目录`);
     const requestedValue = bounded(item.requestedValue, `第 ${index + 1} 条目标值`, 200);
@@ -82,28 +112,40 @@ export function validateTicket(body: unknown): TicketInput {
   return { type, applicantName, employeeId, items, website };
 }
 
-export async function createTicket(input: TicketInput, ip: string) {
+export async function createTicket(input: TicketInput, ip: string, images: TicketImage[] = []) {
   await ensureSchema();
-  const requiresItems = ticketTypes[input.type].hasItems;
-  const batch = requiresItems ? await latestBatch() : null;
-  if (requiresItems && !batch) throw new Error("管理员尚未导入用户数据，暂不能提交集群资源工单");
+  if (images.length > MAX_TICKET_IMAGES || (images.length && !ticketSupportsImages(input.type))) throw new Error("此类工单不支持这些图片附件");
+  const requiresCluster = input.type.startsWith("cluster-");
+  const batch = requiresCluster ? await latestBatch() : null;
+  if (requiresCluster && !batch) throw new Error("管理员尚未导入用户数据，暂不能提交集群工单");
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
     if (ip !== "unknown") {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ip]);
       const recent = await client.query("SELECT count(*)::int AS n FROM tickets WHERE submitted_ip=$1 AND created_at>now()-interval '10 minutes'", [ip]);
       if (Number(recent.rows[0].n) >= 5) throw new Error("提交过于频繁，请稍后再试");
     }
     if (batch) {
-      const accounts = [...new Set(input.items.map((item) => item.account))];
+      const accounts = [...new Set(input.details?.account ? [input.details.account] : input.items.map((item) => item.account))];
       const found = await client.query("SELECT account FROM user_snapshots WHERE batch_id=$1 AND account=ANY($2::text[])", [batch.id, accounts]);
       if (found.rowCount !== accounts.length) throw new Error("工单中存在不属于最新用户清单的账号");
+      if (input.type === "cluster-account") {
+        const projects = await client.query<{ department: string }>("SELECT DISTINCT department FROM user_snapshots WHERE batch_id=$1", [batch.id]);
+        const allowed = new Set(projects.rows.map(row => row.department).filter(Boolean));
+        if (input.details?.applications?.some(item => !allowed.has(item.project))) throw new Error("所选项目已不在最新导入数据中，请刷新页面重新选择");
+      }
     }
+    const settings = await client.query<{ options: TicketOptions }>("SELECT options FROM ticket_settings WHERE id=1 FOR SHARE");
+    const options = settings.rows[0].options;
+    if (input.details?.project && !options.polarionProjects.includes(input.details.project)) throw new Error("请选择管理员配置的 Polarion 项目，列表有更新时请刷新页面");
+    if (input.details?.category && !options.polarionCategories.includes(input.details.category)) throw new Error("请选择管理员配置的问题类型");
+    if (input.details?.approver && !options.clusterApprovers.includes(input.details.approver)) throw new Error("请选择管理员配置的审批人");
     const id = randomUUID();
     const trackingCode = randomBytes(12).toString("base64url");
     await client.query(
-      "INSERT INTO tickets (id,tracking_code,applicant_name,employee_id,submitted_ip,ticket_type) VALUES ($1,$2,$3,$4,$5,$6)",
-      [id, trackingCode, input.applicantName, input.employeeId, ip, input.type],
+      "INSERT INTO tickets (id,tracking_code,applicant_name,employee_id,submitted_ip,ticket_type,details) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [id, trackingCode, input.applicantName, input.employeeId, ip, input.type, JSON.stringify(input.details ?? {})],
     );
     if (input.type === "polarion-user") {
       for (const [index, applicant] of (input.additionalApplicants ?? []).entries()) {
@@ -119,6 +161,11 @@ export async function createTicket(input: TicketInput, ip: string) {
         "INSERT INTO ticket_items (ticket_id,position,account,field,volume,requested_value,reason) VALUES ($1,$2,$3,$4,$5,$6,$7)",
         [id, i + 1, item.account, item.field, item.volume, item.requestedValue, item.reason],
       );
+    }
+    for (const [index, image] of images.entries()) {
+      await client.query("INSERT INTO ticket_images (id,ticket_id,position,filename,content_type,data) VALUES ($1,$2,$3,$4,$5,$6)", [
+        randomUUID(), id, index + 1, image.filename, image.contentType, image.bytes,
+      ]);
     }
     await client.query("COMMIT");
     return { id, trackingCode };
