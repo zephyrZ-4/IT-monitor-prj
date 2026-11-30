@@ -10,6 +10,16 @@ CREATE TABLE IF NOT EXISTS opinion_sessions (
  token_hash TEXT PRIMARY KEY, key_id UUID NOT NULL REFERENCES opinion_keys(id),
  expires_at TIMESTAMPTZ NOT NULL
 );
+ALTER TABLE opinion_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+UPDATE opinion_keys SET expires_at=created_at+interval '7 days' WHERE expires_at IS NULL;
+ALTER TABLE opinion_keys ALTER COLUMN expires_at SET DEFAULT (now()+interval '7 days');
+ALTER TABLE opinion_keys ALTER COLUMN expires_at SET NOT NULL;
+ALTER TABLE opinion_keys ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE opinion_keys ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS opinion_key_management(
+ id BIGSERIAL PRIMARY KEY,key_id UUID NOT NULL REFERENCES opinion_keys(id),admin_id BIGINT NOT NULL REFERENCES admins(id),
+ before_data JSONB NOT NULL,after_data JSONB NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS opinion_key_attempts (ip_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS opinion_attempts_time ON opinion_key_attempts(created_at);
 CREATE TABLE IF NOT EXISTS opinion_settings(id INTEGER PRIMARY KEY CHECK(id=1), value JSONB NOT NULL);

@@ -23,7 +23,7 @@ export async function decideTicket(id:string,status:string,note:string,adminId:s
    const existing=await db.query("SELECT id,used_uses FROM opinion_keys WHERE ticket_id=$1 FOR UPDATE",[id]);
    if(existing.rowCount){
     if(total<existing.rows[0].used_uses)throw Error("总次数不能小于已使用次数");
-    await db.query("UPDATE opinion_keys SET total_uses=$1 WHERE ticket_id=$2",[total,id]);
+    await db.query("UPDATE opinion_keys SET total_uses=$1,version=version+1 WHERE ticket_id=$2",[total,id]);
    }else{
     // Retries avoid collisions without overwriting another applicant's key.
     let created=false;for(let i=0;i<20;i++){
@@ -49,18 +49,18 @@ export async function loginOpinionKey(raw:unknown,ip:string){
   await db.query("INSERT INTO opinion_key_attempts(ip_hash) VALUES($1)",[ipHash]);await db.query("COMMIT");
  }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
  const code=normalizeKey(raw);
- const key=await pool().query("SELECT k.id FROM opinion_keys k JOIN tickets t ON t.id=k.ticket_id WHERE k.code=$1 AND t.status='已处理'",[code]);
- if(!key.rowCount)throw Error("密钥无效或申请尚未批准");
+ const key=await pool().query("SELECT k.id FROM opinion_keys k JOIN tickets t ON t.id=k.ticket_id WHERE k.code=$1 AND t.status='已处理' AND k.enabled AND k.expires_at>now()",[code]);
+ if(!key.rowCount)throw Error("密钥无效、已过期、已禁用或申请尚未批准");
  const token=randomBytes(32).toString("base64url");
  await pool().query("INSERT INTO opinion_sessions VALUES($1,$2,now()+interval '8 hours')",[tokenHash(token),key.rows[0].id]);
  return token;
 }
 export async function opinionSession(){
  const token=(await cookies()).get(KEY_COOKIE)?.value;if(!token)return null;await ensureSchema();
- const r=await pool().query("SELECT k.id,k.total_uses,k.used_uses,k.total_uses-k.used_uses AS remaining FROM opinion_sessions s JOIN opinion_keys k ON k.id=s.key_id JOIN tickets t ON t.id=k.ticket_id WHERE s.token_hash=$1 AND s.expires_at>now() AND t.status='已处理'",[tokenHash(token)]);
+ const r=await pool().query("SELECT k.id,k.total_uses,k.used_uses,k.total_uses-k.used_uses AS remaining,k.expires_at FROM opinion_sessions s JOIN opinion_keys k ON k.id=s.key_id JOIN tickets t ON t.id=k.ticket_id WHERE s.token_hash=$1 AND s.expires_at>now() AND t.status='已处理' AND k.enabled AND k.expires_at>now()",[tokenHash(token)]);
  return r.rows[0]??null;
 }
 export async function requireActiveKey(keyId:string,db:PoolClient|ReturnType<typeof pool>=pool()){
- const r=await db.query("SELECT k.id FROM opinion_keys k JOIN tickets t ON t.id=k.ticket_id WHERE k.id=$1 AND t.status='已处理'",[keyId]);
- if(!r.rowCount)throw Error("密钥已停用或工单未获批准");
+ const r=await db.query("SELECT k.id FROM opinion_keys k JOIN tickets t ON t.id=k.ticket_id WHERE k.id=$1 AND t.status='已处理' AND k.enabled AND k.expires_at>now()",[keyId]);
+ if(!r.rowCount)throw Error("密钥已停用、已过期或工单未获批准");
 }

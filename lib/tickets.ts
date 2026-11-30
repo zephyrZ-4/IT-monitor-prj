@@ -183,7 +183,9 @@ export async function lookupTicket(trackingCode: string, employeeId: string, typ
     `SELECT t.id,t.ticket_type,t.status,t.created_at,t.updated_at,t.admin_note,
      CASE WHEN t.status='已处理' THEN k.code END AS access_key,
      CASE WHEN t.status='已处理' THEN k.total_uses END AS total_uses,
-     CASE WHEN t.status='已处理' THEN k.total_uses-k.used_uses END AS remaining
+     CASE WHEN t.status='已处理' THEN k.total_uses-k.used_uses END AS remaining,
+     k.expires_at AS key_expires_at,
+     CASE WHEN k.expires_at<=now() THEN '已过期' WHEN NOT k.enabled THEN '已禁用' ELSE '已激活' END AS key_state
      FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id
      WHERE t.tracking_code=$1 AND t.employee_id=$2 AND t.ticket_type=$3`,
     [trackingCode.trim(), employeeId.trim(), type],

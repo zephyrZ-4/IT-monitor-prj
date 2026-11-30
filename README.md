@@ -73,7 +73,7 @@ PLATFORM_SUBTITLE: "${PLATFORM_SUBTITLE-IT MONITORING}"
 docker compose build web
 docker pull postgres:17-alpine
 docker tag postgres:17-alpine cluster-monitor/postgres:17-alpine
-docker save -o cluster-monitor-images.tar cluster-monitor:0.5.0 cluster-monitor/postgres:17-alpine
+docker save -o cluster-monitor-images.tar cluster-monitor:0.5.1 cluster-monitor/postgres:17-alpine
 ```
 
 Windows 构建机也可以运行 `powershell -File scripts/export-images.ps1`，脚本会构建 Linux x86_64 镜像并输出 TAR 的 SHA-256。已有 0.1.0 部署可用 `release/cluster-monitor-upgrade-0.2.0-linux-amd64.zip` 升级 Web，操作见包内 `DEPLOY-zh-CN.md`。首次部署时仍需 PostgreSQL 镜像。
@@ -117,3 +117,9 @@ docker compose up -d --no-build --pull never
 输入双工作表：评审工作安排第 1 列为 itemId，第 2 行为检查项目编号，第 3 行为角色，第 4 行起为分配代号；分配角色按“角色、部门、工号”三列一组。最多 10MB、5000 个工作项。相同工号同角色去重，多角色冲突、无效用户、重复标识、文档外或类型不符的项目被拦截。
 
 只增加专家，保留原名单和角色；专家字段优先沿用该项目/工作项类型意见配置的 assessorField，否则使用 countMember；角色保存在 checklistAssessorRoles，不写 checklistResultData。必须预览后才能导入，预览后的工作项或角色配置改变会阻止保存。写前留存备份、写后回读核验。管理员记录保留工号、原因、范围、增加前后名单与结果。
+
+## 密钥有效期与管理
+
+密钥自首次批准起 7 天有效。已有密钥按原创建时间计算，修改次数、重复审批或禁用/启用不会自动延期。到期或禁用后已有会话、任务创建、扣次、预览和导入均会被阻止。已过期密钥需要重新申请。
+
+意见填写页面右上角按“密钥管理 / 历史 / 设置”排列，仅管理员可见。历史默认收起，点击后打开弹窗；批量增加专家页面也提供历史按钮。密钥管理默认显示激活且未过期的已批准密钥（含次数用尽的密钥），可切换全部记录。可修改总次数、禁用和重新启用；总次数不得小于已用次数，已用次数不重置。管理变更保留管理员及前后数据。

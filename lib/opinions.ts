@@ -82,7 +82,7 @@ async function parseAndMatch(job:Job,bytes:Buffer){
   const db=await pool().connect();try{
    await db.query("BEGIN");const current=await db.query("SELECT charged FROM opinion_jobs WHERE id=$1 FOR UPDATE",[job.id]);
    if(current.rows[0].charged)throw Error("任务已扣次，请勿重复解析");
-   const charged=await db.query("UPDATE opinion_keys k SET used_uses=used_uses+1 FROM tickets t WHERE k.id=$1 AND t.id=k.ticket_id AND t.status='已处理' AND used_uses<total_uses RETURNING k.id",[job.key_id]);
+   const charged=await db.query("UPDATE opinion_keys k SET used_uses=used_uses+1 FROM tickets t WHERE k.id=$1 AND t.id=k.ticket_id AND t.status='已处理' AND k.enabled AND k.expires_at>now() AND used_uses<total_uses RETURNING k.id",[job.key_id]);
    if(!charged.rowCount)throw Error("密钥已停用或没有剩余次数，未创建可用任务");
    await db.query("UPDATE opinion_jobs SET charged=true,used_at=now(),row_count=$1,state='匹配中' WHERE id=$2",[count,job.id]);
    await db.query("INSERT INTO opinion_audit(key_id,job,event,detail) VALUES($1,$2,'解析成功并扣次',$3)",[job.key_id,job.id,JSON.stringify({rows:count})]);
