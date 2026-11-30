@@ -5,6 +5,7 @@ export const ticketCategories = {
 export type TicketCategory = keyof typeof ticketCategories;
 
 export const ticketTypes = {
+  "opinion-access": { label: "意见填写工单", category: "polarion", href: "/tickets/opinion", icon: "✎", hasItems: false, legacy: false },
   "cluster-user-change": { label: "信息变更", category: "cluster", href: "/tickets/cluster/user-change", icon: "♙", hasItems: true, legacy: false },
   "cluster-account": { label: "账号申请", category: "cluster", href: "/tickets/cluster/account-application", icon: "＋", hasItems: false, legacy: false },
   "cluster-adjustment": { label: "资源调整", category: "cluster", href: "/tickets/new", icon: "▤", hasItems: false, legacy: false },

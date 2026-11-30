@@ -160,6 +160,9 @@ export async function ticketCounts(): Promise<{ pending: number; total: number }
 }
 
 type TicketRecord = {
+  access_key?: string | null;
+  total_uses?: number | null;
+  used_uses?: number | null;
   id: string;
   tracking_code: string;
   ticket_type: TicketType;
@@ -253,7 +256,7 @@ export async function ticketExportRecords(filter: TicketListFilter, sheets: { it
 export async function ticketDetail(id: string) {
   if (!isTicketId(id)) return null;
   await ensureSchema();
-  const ticket = await pool().query<TicketRecord>("SELECT * FROM tickets WHERE id=$1", [id]);
+  const ticket = await pool().query<TicketRecord>("SELECT t.*, k.code AS access_key,k.total_uses,k.used_uses FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id WHERE t.id=$1", [id]);
   if (!ticket.rowCount) return null;
   const record = ticket.rows[0];
   const images = (await pool().query<{ id: string; filename: string; position: number }>("SELECT id,filename,position FROM ticket_images WHERE ticket_id=$1 ORDER BY position", [id])).rows;

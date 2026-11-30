@@ -1,6 +1,8 @@
 import { Pool, type PoolClient } from "pg";
 import { randomBytes, scryptSync } from "node:crypto";
 import { DEFAULT_POLARION_CATEGORIES } from "@/lib/ticket-types";
+import { opinionSchema } from "./opinion-schema";
+import { historySchema } from "./history-schema";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -151,11 +153,13 @@ async function createSchema(client: PoolClient): Promise<void> {
   await client.query("INSERT INTO ticket_settings (id,options) VALUES (1,$1) ON CONFLICT (id) DO NOTHING", [
     JSON.stringify({ polarionProjects: [], polarionCategories: DEFAULT_POLARION_CATEGORIES, clusterApprovers: ["张三"] }),
   ]);
+  await client.query(opinionSchema);
+  await client.query(historySchema);
   const exists = await client.query("SELECT 1 FROM admins LIMIT 1");
   if (!exists.rowCount) {
     const username = process.env.ADMIN_USERNAME || "admin";
     const password = process.env.ADMIN_PASSWORD;
-    if (!password || password.length < 12) throw new Error("首次启动需要设置至少 12 位的 ADMIN_PASSWORD");
+    if (!password || password.length < 8) throw new Error("首次启动需要设置至少 8 位的 ADMIN_PASSWORD");
     await client.query("INSERT INTO admins (username, password_hash) VALUES ($1, $2)", [username, passwordHash(password)]);
   }
 }

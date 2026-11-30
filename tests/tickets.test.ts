@@ -12,15 +12,22 @@ const applicant = { applicantName: "测试提单人", employeeId: "00001" };
 const application = { name: "测试姓名", project: "项目A", actualUser: "测试使用人" };
 const info = { account: "test", field: "状态", requestedValue: "停用", reason: "项目结束" };
 
-test("菜单和查询的类型名称、顺序符合两类七种工单，历史工单排在最后", () => {
+test("意见工单和填写入口位于工单的 Polarion 分组，历史工单排在最后", () => {
   const cluster = ["信息变更", "账号申请", "资源调整", "问题处理"];
-  const polarion = ["用户申请", "密码找回", "工作处理"];
+  const polarion = ["意见填写工单", "用户申请", "密码找回", "工作处理"];
   assert.deepEqual(ticketMenuGroups.find(group => group.id === "cluster")?.links.map(entry => entry.label), cluster);
-  assert.deepEqual(ticketMenuGroups.find(group => group.id === "polarion")?.links.map(entry => entry.label), polarion);
+  assert.deepEqual(ticketMenuGroups.find(group => group.id === "polarion")?.links.map(entry => entry.label), [...polarion, "意见填写"]);
   assert.deepEqual(ticketTypesForCategory("cluster").map(([, entry]) => entry.label), [...cluster, "资源工单（历史）"]);
   assert.deepEqual(ticketTypesForCategory("polarion").map(([, entry]) => entry.label), polarion);
   assert.equal(ticketTypesForCategory("cluster")[0][0], "cluster-user-change");
   assert.equal(ticketTypeLabel("cluster-user-change"), "集群 · 信息变更");
+});
+
+test("意见填写工单只需提单人信息，不套用其他服务工单必填详情", () => {
+  const ticket = validateTicket({ ...applicant, type: "opinion-access" });
+  assert.equal(ticket.type, "opinion-access");
+  assert.deepEqual(ticket.items, []);
+  assert.throws(() => validateTicket({ ...applicant, type: "opinion-access", items: [info] }), /不需要/);
 });
 
 test("无效的工单和图片编号返回不存在，避免进入 UUID 数据库查询", async () => {

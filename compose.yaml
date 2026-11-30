@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: cluster-monitor:0.2.0
+    image: cluster-monitor:0.4.0
     build: .
     restart: unless-stopped
     depends_on:
@@ -32,6 +32,9 @@ services:
       PLATFORM_NAME: "${PLATFORM_NAME:-IT监控平台}"
       PLATFORM_SUBTITLE: "${PLATFORM_SUBTITLE-IT MONITORING}"
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      POLARION_URL: ${POLARION_URL:-}
+      POLARION_TOKEN: ${POLARION_TOKEN:-}
+      ITEM_ID_FIELD: ${ITEM_ID_FIELD:-itemId}
     ports:
       - "${WEB_PORT:-3000}:3000"
 volumes:

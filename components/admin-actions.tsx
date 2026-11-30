@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function LogoutButton() {
+export function LogoutButton({className="btn"}:{className?:string}) {
   const router = useRouter();
-  return <button className="btn" onClick={async () => { await fetch("/api/admin/logout", { method: "POST" }); router.push("/admin/login"); router.refresh(); }}>退出登录</button>;
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  return <><button className={className} disabled={busy} onClick={async () => {setBusy(true);setError('');try{const r=await fetch("/api/admin/logout", { method: "POST" });if(!r.ok)throw Error('退出失败，请重试');router.push("/admin/login");router.refresh();}catch(e){setError(e instanceof Error?e.message:'退出失败');}finally{setBusy(false);}}}>{className.includes('side-link')&&<span aria-hidden="true">⇥</span>}{busy?'正在退出…':'退出登录'}</button>{error&&<span role="alert">{error}</span>}</>;
 }
 
 export function UploadForm() {
@@ -26,21 +27,22 @@ export function UploadForm() {
   return <form onSubmit={submit}><div className="field-grid"><div className="field"><label>软件用户 XLSX *</label><input className="input" style={{ width: "100%" }} type="file" name="software" accept=".xlsx" required/></div><div className="field"><label>存储用量 CSV *</label><input className="input" style={{ width: "100%" }} type="file" name="usage" accept=".csv" required/></div><div className="field"><label>存储规则 CSV *</label><input className="input" style={{ width: "100%" }} type="file" name="rules" accept=".csv" required/></div></div><p className="muted">三份文件会作为一次快照统一校验和入库。重复上传同一组文件不会新增快照。</p>{error && <div className="notice error">{error}</div>}{result && <div className={`notice ${result.warnings.length ? "warning" : ""}`}>{result.duplicate ? "这组文件已导入，未创建新快照。" : `导入成功：${result.userCount} 个用户，${result.warnings.length} 条提示。`}{result.warnings.length > 0 && <details style={{ marginTop: 8 }}><summary>查看导入提示</summary><ul>{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}</div>}<div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? "正在校验并导入…" : "开始导入"}</button></div></form>;
 }
 
-export function TicketDecision({ id, initialStatus, initialNote }: { id: string; initialStatus: string; initialNote: string }) {
+export function TicketDecision({ id, initialStatus, initialNote, opinion=false, initialUses=1 }: { id: string; initialStatus: string; initialNote: string; opinion?: boolean; initialUses?: number }) {
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [note, setNote] = useState(initialNote);
+  const [uses,setUses]=useState(initialUses);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
-      const response = await fetch(`/api/admin/tickets/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, note }) });
+      const response = await fetch(`/api/admin/tickets/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, note, ...(opinion?{uses}:{}) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "保存失败");
-      setMessage("处理结果已保存。"); router.refresh();
+      setMessage(opinion?"处理结果已保存。批准后的密钥可在工单查询中查看。":"处理状态已保存。业务数据会在下一次导入后更新。"); router.refresh();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "保存失败"); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={submit}><div className="field-grid"><div className="field"><label>处理状态</label><select className="select" value={status} onChange={(event) => setStatus(event.target.value)}><option>待处理</option><option>处理中</option><option>已处理</option><option>已驳回</option></select></div></div><div className="field" style={{ marginTop: 17 }}><label>管理员备注</label><textarea className="textarea" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000}/></div>{message && <div className="notice" style={{ marginTop: 15 }}>{message}</div>}<div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? "保存中…" : "保存处理结果"}</button></div></form>;
+  return <form onSubmit={submit}><div className="field-grid"><div className="field"><label>处理状态</label><select className="select" value={status} onChange={(event) => setStatus(event.target.value)}><option>待处理</option><option>处理中</option><option value="已处理">{opinion?"批准（发放密钥）":"已处理"}</option><option>已驳回</option></select></div>{opinion&&<label className="field"><span>密钥总使用次数</span><input className="input" type="number" min={1} max={100000} value={uses} onChange={e=>setUses(Number(e.target.value))} required/><small>重复保存不会重新发钥或重置已用次数；改回待处理或驳回会停用密钥。</small></label>}</div><div className="field" style={{ marginTop: 17 }}><label>管理员备注</label><textarea className="textarea" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000}/></div>{message && <div className="notice" style={{ marginTop: 15 }}>{message}</div>}<div className="form-actions"><button className="btn primary" disabled={busy}>{busy ? "保存中…" : "保存处理结果"}</button></div></form>;
 }

@@ -1,0 +1,11 @@
+export class Polarion {
+ constructor(base:string,token:string,field?:string);
+ field:string;
+ projects():Promise<{id:string;title:string}[]>;
+ documents(project:string):Promise<{source:string;documents:{id:string;title:string}[]}>;
+ documentItems(project:string,document:string):Promise<{title:string;items:WorkItem[]}>;
+ find(project:string,item:string):Promise<WorkItem[]>;
+ get(project:string,id:string,reviewerFields?:string[]):Promise<{data:WorkItem;etag:string|null}>;
+ patch(project:string,id:string,value:unknown,etag?:string|null):Promise<unknown>;
+}
+export interface WorkItem {id:string;attributes:Record<string,any>;relationships?:Record<string,{data?:any}>}

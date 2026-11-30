@@ -10,7 +10,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
   const availableTypes = ticketTypesForCategory(category);
   const [trackingCode, setTrackingCode] = useState("");
   const [employeeId, setEmployeeId] = useState("");
-  const [result, setResult] = useState<{ ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string } | null>(null);
+  const [result, setResult] = useState<{ ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; access_key?: string; remaining?:number; total_uses?:number } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function search(event: React.FormEvent) {
@@ -47,7 +47,8 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <div><dt>提交时间</dt><dd>{formatDate(result.created_at)}</dd></div>
         <div><dt>最近处理时间</dt><dd>{formatDate(result.updated_at)}</dd></div>
         <div><dt>管理员备注</dt><dd>{result.admin_note || "暂无"}</dd></div>
-      </dl><p className="muted">{result.ticket_type.startsWith("cluster-") ? "集群数据以管理员下一次导入的源系统文件为准。" : "请留意工单状态和管理员备注。"}</p></div>
+        {result.access_key&&<><div><dt>意见填写密钥</dt><dd><strong style={{letterSpacing:3}}>{result.access_key}</strong></dd></div><div><dt>剩余次数</dt><dd>{result.remaining} / {result.total_uses}</dd></div></>}
+      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 工单 → Polarion → 意见填写中使用密钥。Excel 解析成功后扣一次，解析失败不扣次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
     </div>}
   </>;
 }

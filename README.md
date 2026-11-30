@@ -14,10 +14,31 @@ Next.js + PostgreSQL 的集群用户、存储用量与限额查询系统。前�
 - 管理员在“系统管理 → 工单配置”维护 Polarion 项目、工作处理类型和集群资源调整审批人。集群账号申请的项目取自最新成功导入批次。审批在线下完成，工单保存所选审批人。
 - 工作处理、资源调整和问题处理支持粘贴或上传最多 3 张图片，支持 PNG、JPEG、WebP、GIF，每张最多 5 MB。图片与工单一起存入 PostgreSQL，管理员在工单详情查看原图。Excel 导出包含描述、项目、审批人和附件名称。
 - 连续三次成功的新导入没有出现的软件账号在后台标记为已删除；历史快照不改写。
+- 意见填写工单：管理员批准并指定总次数后发放 8 位字母数字密钥，申请人凭查询编号和工号领取；密钥不区分大小写，查询和填写页面显示剩余次数。
+- 系统管理提供数据导入、待处理工单、工单配置和退出登录；本次未纳入通用处理历史页面。
+- 工单 → Polarion → 意见填写：按 Excel 的需求标识（itemId）匹配工作项，支持选择/全选、预览差异、导入、暂停、匹配重试和结果下载。已选专家但意见为空时使用原检查单模板 UUID 首次填写；通过 Polarion REST API 保存。
+
+## 意见填写授权与配置
+
+管理员处理「意见填写工单」时选择「批准（发放密钥）」并设置总使用次数。重复保存保留同一密钥和已用次数；改回待处理、处理中或驳回后密钥停用，已有会话也无法继续操作。重新批准时保留历史已用次数。
+
+用户在「工单 → Polarion → 意见填写」验证密钥后上传 XLSX。**解析成功扣一次，解析失败不扣**；匹配失败仍属于已成功解析的任务，可免费重试匹配。次数为零时不能创建新任务，但可以继续处理已创建任务。网络重试使用同一请求标识，不重复创建或扣次。不同密钥的任务相互隔离。
+
+创建任务前，从 Polarion 项目下拉中选择已配置规则的项目，再选择文档。仅在所选文档内按 `itemId` 匹配，不会扩展到整个项目；混合类型文档会提示额外类型及数量，继续后忽略并拦截不支持的工作项。文档为空或没有允许类型的工作项时禁止创建任务。匹配失败项不能被全选纳入导入；预览及导入时重新校验文档归属与类型。升级前未绑定文档的旧任务需要重新上传。
+
+旧版 Polarion 若不支持文档列表 REST 接口，兼容模式会从工作项的 `module` 关联发现非空文档，并通过文档 REST 接口读取标题；空文档不在列表中。分页请求始终使用服务器配置的 Polarion 地址，不把 PAT 发送到响应中的内部域名。
+
+服务器 `.env` 配置 `POLARION_URL`、`POLARION_TOKEN`、`ITEM_ID_FIELD=itemId`；PAT 不发送至浏览器。管理员登录后，在「工单 → Polarion → 意见填写」右上角点击设置齿轮，通过可视化表单设置项目、工作项类型、允许状态、专家意见状态和结果映射，配置格式沿用旧意见工具：`assessorField` 默认 `countMember`，`checklistTemplates` 按 `checklistType` 保存真实模板行及原 UUID。模板变更后须同步配置并重新预览。不会随机生成检查项 UUID。
+
+Excel 第一张表须有「需求标识、编号、评审结果、评审专家、检查说明」五列，最大 50MB、50 万行。结果支持 OK/NOK/NA，空值保留已有内容。预览后数据、评审专家或规则变化会阻止写入；没有有效 ETag 时应安排无并发编辑的导入窗口。写入前备份并在写入后核验，不自动替代专家提交意见或推进工作流。
+
+任务与审计保存在 PostgreSQL；删除无写入任务不退次数，从用户列表隐藏后仍保留管理员核验记录。已有写入备份的任务须保留用于核验。升级前备份数据库，新增表由首次数据库访问事务创建。独立集成测试仅允许使用名称以 `cluster_monitor_test_` 开头的测试库：`pnpm exec tsx tests/opinions.integration.ts`。
+
+管理员登录后，意见填写页面提供“刷取记录查询”，输入密钥可查看额度、任务、扣次情况、工作项处理结果及最近操作。已停用或次数用尽的密钥仍可查询。查询只读且不消耗次数；普通密钥会话不能访问管理查询接口。成功写入工作项数量从历史写入成功事件去重统计，不因再次预览而清零。
 
 ## 本地开发
 
-需要 Node.js 22+ 和 PostgreSQL 17。复制 `.env.example` 为 `.env`，设置 `DATABASE_URL` 或 `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`，并设置至少 12 位的 `ADMIN_PASSWORD`。首次数据库访问会创建表和管理员。
+需要 Node.js 22+ 和 PostgreSQL 17。复制 `.env.example` 为 `.env`，设置 `DATABASE_URL` 或 `DB_HOST`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`，并设置至少 8 位的 `ADMIN_PASSWORD`。首次数据库访问会创建表和管理员。已有管理员的密码保存在数据库中，修改环境变量不会自动覆盖已有密码。
 
 ```powershell
 pnpm install
@@ -52,7 +73,7 @@ PLATFORM_SUBTITLE: "${PLATFORM_SUBTITLE-IT MONITORING}"
 docker compose build web
 docker pull postgres:17-alpine
 docker tag postgres:17-alpine cluster-monitor/postgres:17-alpine
-docker save -o cluster-monitor-images.tar cluster-monitor:0.2.0 cluster-monitor/postgres:17-alpine
+docker save -o cluster-monitor-images.tar cluster-monitor:0.4.0 cluster-monitor/postgres:17-alpine
 ```
 
 Windows 构建机也可以运行 `powershell -File scripts/export-images.ps1`，脚本会构建 Linux x86_64 镜像并输出 TAR 的 SHA-256。已有 0.1.0 部署可用 `release/cluster-monitor-upgrade-0.2.0-linux-amd64.zip` 升级 Web，操作见包内 `DEPLOY-zh-CN.md`。首次部署时仍需 PostgreSQL 镜像。

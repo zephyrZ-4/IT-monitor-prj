@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { analysisSections, ticketMenuGroups } from "@/lib/navigation";
+import { LogoutButton } from "@/components/admin-actions";
 
 export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pendingTickets?: number }) {
   const pathname = usePathname();
-  const currentModule = pathname.startsWith("/admin") ? "system" : pathname.startsWith("/tickets/") ? "tickets" : "cluster";
+  const currentModule = pathname.startsWith("/polarion") || pathname === "/admin/polarion" || pathname.startsWith("/tickets/") ? "tickets" : pathname.startsWith("/admin") ? "system" : "cluster";
   const modules = [
     { id: "tickets", label: "工单", groups: ticketMenuGroups, links: [
       { href: "/tickets/lookup", label: "工单查询", icon: "⌕" },
@@ -42,6 +43,7 @@ export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pen
         {links.map(({ href, label: text, icon }) => <Link key={href} href={href} className="side-link" aria-current={pathname === href.split("?")[0] || (href.startsWith("/admin/tickets?") && pathname.startsWith("/admin/tickets/")) ? "page" : undefined}>
           <span aria-hidden="true">{icon}</span>{text}
         </Link>)}
+        {id==='system'&&admin&&<LogoutButton className="side-link side-action"/>}
       </nav>
     </details>)}
   </div>;
