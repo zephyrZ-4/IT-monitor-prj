@@ -24,6 +24,24 @@ pnpm dev
 
 访问 `http://localhost:3000`。`pnpm test` 验证样例文件解析；`pnpm typecheck` 和 `pnpm build` 验证代码。样例文件只用于本地核对，不会进入 Docker 构建上下文。
 
+## 平台名称配置
+
+在项目或部署目录的 `.env` 中设置 `PLATFORM_NAME`，同一配置用于左上角名称、浏览器标题、页脚及 Excel 文件的作者信息。`PLATFORM_SUBTITLE` 控制左上角副标题，可设为 `""` 隐藏。例如：
+
+```dotenv
+PLATFORM_NAME=IT服务平台
+PLATFORM_SUBTITLE="IT SERVICE PLATFORM"
+```
+
+本地开发修改后重新启动 Next.js。Docker 部署修改后，在原部署目录运行 `docker-compose -p cluster-monitor -f compose.yaml up -d --no-build --no-deps web`，使容器重新加载配置。已有部署的 `web.environment` 中也要加入以下两行，再执行同一条命令：
+
+```yaml
+PLATFORM_NAME: "${PLATFORM_NAME:-IT监控平台}"
+PLATFORM_SUBTITLE: "${PLATFORM_SUBTITLE-IT MONITORING}"
+```
+
+使用包含此功能的 Web 镜像后，名称按容器运行时配置生效，后续改名可直接调整配置并重建 Web 容器。未设置名称或名称为空时，默认显示“IT监控平台”。
+
 ## Docker 部署与离线导入
 
 在可下载依赖与基础镜像的构建机上，先将 `.env.example` 复制为 `.env` 并设置两个不同的强密码，然后执行：

@@ -8,6 +8,7 @@ import { dashboard, ticketExportRecords, userDetail, type Batch, type UserView }
 import { exportColumnLabel, exportDefinition, exportViews, type ExportUnit, type ExportView } from "@/lib/export-schema";
 import { formatDate, utilization } from "@/lib/format";
 import { isTicketType, ticketTypeLabel, ticketTypes } from "@/lib/ticket-types";
+import { platformConfig } from "@/lib/platform-config";
 
 type Value = string | number | null;
 type Row = Record<string, Value>;
@@ -168,7 +169,7 @@ async function exportData(request: Request) {
 export async function buildExport(request: Request) {
   const { rows, notes } = await exportData(request);
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "IT监控平台";
+  workbook.creator = platformConfig().name;
   const divisor = request.unit === "TB" ? 1024 ** 4 : 1024 ** 3;
   for (const sheet of request.sheets) {
     const data = rows[sheet.key] ?? [];
