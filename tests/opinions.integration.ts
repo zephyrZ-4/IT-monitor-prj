@@ -7,6 +7,7 @@ import {validateTicket,createTicket,lookupTicket} from '../lib/tickets';
 import {decideTicket,loginOpinionKey,requireActiveKey} from '../lib/opinion-keys';
 import {createOpinionJob,opinionJobItems,startOpinionJob,ownedJob,saveOpinionRules,opinionDocumentScope,deleteOpinionJob} from '../lib/opinions';
 import {opinionHistory} from '../lib/opinion-history';
+import {polarionHistory} from '../lib/polarion-history';
 async function processingHistory(_filters:Record<string,string>){return {rows:(await pool().query("SELECT ticket_id,previous_status,status FROM ticket_processing_history WHERE ticket_type='opinion-access' ORDER BY handled_at,id")).rows};}
 async function main(){
  assert.match(process.env.DB_NAME||'',/^cluster_monitor_test_/,'必须使用独立测试数据库');
@@ -34,8 +35,9 @@ async function main(){
   const bad=await createOpinionJob(key.id,'test','bad.xlsx',Buffer.from('invalid excel'),randomUUID(),'_default/Test');let d=await wait(bad.id);assert.equal(d.job.state,'失败');assert.equal(d.job.charged,false);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.remaining,1);
   await deleteOpinionJob(key.id,bad.id);await assert.rejects(()=>ownedJob(key.id,bad.id),/不存在/);const deleted=await opinionHistory({key:found.access_key.toLowerCase(),job:bad.id});assert.ok('job' in deleted&&deleted.job.deleted_at,'用户删除任务仍保留管理员核验记录');
   const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('意见');sheet.addRow(['需求标识','编号','评审结果','评审专家','检查说明']);sheet.addRow(['REQ-1',1,'OK','1','首次填写']);sheet.addRow(['REQ-BLOCKED',1,'OK','1','不支持类型']);sheet.addRow(['REQ-OUTSIDE',1,'OK','1','不在文档']);const bytes=Buffer.from(await wb.xlsx.writeBuffer());
-  const requestId=randomUUID();const [one,two]=await Promise.all([createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test'),createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test')]);assert.equal(one.id,two.id);
+  const requestId=randomUUID();const [one,two]=await Promise.all([createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','192.0.2.2'),createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','192.0.2.2')]);assert.equal(one.id,two.id);
   d=await wait(one.id);assert.equal(d.total,3,JSON.stringify(d));assert.equal(d.items.find(i=>i.item==='REQ-1')?.state,'已匹配');assert.match(d.items.find(i=>i.item==='REQ-BLOCKED')?.error||'',/类型.*拦截/);assert.match(d.items.find(i=>i.item==='REQ-OUTSIDE')?.error||'',/文档内.*0/);assert.equal(d.items.filter(i=>i.selected).length,1);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.remaining,0);
+  const usage=await polarionHistory({kind:'opinions',key:found.access_key});assert.equal(usage.total,1);assert.equal(usage.rows[0].ip,'192.0.2.2');assert.deepEqual(Object.keys(usage.rows[0]).sort(),['ip','key','time']);
   assert.equal((await createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test')).id,one.id,'重试相同请求不重复扣次');
   await assert.rejects(()=>createOpinionJob(key.id,'test','test.xlsx',bytes,randomUUID(),'_default/Test'),/剩余次数/);
   await assert.rejects(()=>ownedJob(randomUUID(),one.id),/无权访问/);
