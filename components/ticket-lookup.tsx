@@ -48,7 +48,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <div><dt>最近处理时间</dt><dd>{formatDate(result.updated_at)}</dd></div>
         <div><dt>管理员备注</dt><dd>{result.admin_note || "暂无"}</dd></div>
         {result.access_key&&<><div><dt>意见填写密钥</dt><dd><strong style={{letterSpacing:3}}>{result.access_key}</strong></dd></div><div><dt>剩余次数</dt><dd>{result.remaining} / {result.total_uses}</dd></div></>}
-      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 工单 → Polarion → 意见填写中使用密钥。Excel 解析成功后扣一次，解析失败不扣次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
+      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。Excel 解析成功后扣一次，解析失败不扣次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
     </div>}
   </>;
 }

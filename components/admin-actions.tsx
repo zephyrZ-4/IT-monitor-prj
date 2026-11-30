@@ -3,10 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function LogoutButton({className="btn"}:{className?:string}) {
+export function LogoutButton({className="btn",iconOnly=false}:{className?:string;iconOnly?:boolean}) {
   const router = useRouter();
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
-  return <><button className={className} disabled={busy} onClick={async () => {setBusy(true);setError('');try{const r=await fetch("/api/admin/logout", { method: "POST" });if(!r.ok)throw Error('退出失败，请重试');router.push("/admin/login");router.refresh();}catch(e){setError(e instanceof Error?e.message:'退出失败');}finally{setBusy(false);}}}>{className.includes('side-link')&&<span aria-hidden="true">⇥</span>}{busy?'正在退出…':'退出登录'}</button>{error&&<span role="alert">{error}</span>}</>;
+  return <><button type="button" className={className} disabled={busy} aria-label={busy?'正在退出':'退出登录'} title={busy?'正在退出':'退出登录'} aria-busy={busy} onClick={async () => {setBusy(true);setError('');try{const r=await fetch("/api/admin/logout", { method: "POST" });if(!r.ok)throw Error('退出失败，请重试');router.push("/admin/login");router.refresh();}catch(e){setError(e instanceof Error?e.message:'退出失败');}finally{setBusy(false);}}}>{iconOnly?<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M10 12h10m-4-4 4 4-4 4"/></svg>:busy?'正在退出…':'退出登录'}</button>{error&&<span role="alert">{error}</span>}</>;
 }
 
 export function UploadForm() {

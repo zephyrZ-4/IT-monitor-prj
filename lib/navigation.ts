@@ -10,8 +10,9 @@ export const analysisSections = [
 
 export const ticketMenuGroups = ticketCategoryEntries.map(([id, category]) => ({
   id, ...category,
-  links: [
-    ...ticketTypesForCategory(id).filter(([, entry]) => !entry.legacy).map(([, { href, label, icon }]) => ({ href, label, icon })),
-    ...(id === "polarion" ? [{ href: "/polarion/opinions", label: "意见填写", icon: "✎" }] : []),
-  ],
+  links: ticketTypesForCategory(id).filter(([, entry]) => !entry.legacy).map(([, { href, label, icon }]) => ({ href, label, icon })),
 }));
+
+export const polarionSections = [
+  { href: "/polarion/opinions", label: "意见填写", icon: "✎" },
+] as const;
