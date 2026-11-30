@@ -1,6 +1,8 @@
 export class Polarion {
  constructor(base:string,token:string,field?:string);
  field:string;
+ request(path:string,options?:{method?:string;headers?:Record<string,string>;body?:string}):Promise<{body:any;etag:string|null}>;
+ path(project:string,id?:string):string;
  projects():Promise<{id:string;title:string}[]>;
  documents(project:string):Promise<{source:string;documents:{id:string;title:string}[]}>;
  documentItems(project:string,document:string):Promise<{title:string;items:WorkItem[]}>;

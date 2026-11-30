@@ -34,7 +34,7 @@ Excel 第一张表须有「需求标识、编号、评审结果、评审专家�
 
 任务与审计保存在 PostgreSQL；删除无写入任务不退次数，从用户列表隐藏后仍保留管理员核验记录。已有写入备份的任务须保留用于核验。升级前备份数据库，新增表由首次数据库访问事务创建。独立集成测试仅允许使用名称以 `cluster_monitor_test_` 开头的测试库：`pnpm exec tsx tests/opinions.integration.ts`。
 
-管理员登录后，意见填写页面提供“刷取记录查询”，输入密钥可查看额度、任务、扣次情况、工作项处理结果及最近操作。已停用或次数用尽的密钥仍可查询。查询只读且不消耗次数；普通密钥会话不能访问管理查询接口。成功写入工作项数量从历史写入成功事件去重统计，不因再次预览而清零。
+管理员登录后，意见填写页面提供“刷取记录”，仅展示密钥、使用 IP、时间（北京时间）。每次成功解析并消耗密钥次数记录一次；旧记录未采集的 IP 不补造。记录及查询接口仅管理员可访问。
 
 ## 本地开发
 
@@ -73,7 +73,7 @@ PLATFORM_SUBTITLE: "${PLATFORM_SUBTITLE-IT MONITORING}"
 docker compose build web
 docker pull postgres:17-alpine
 docker tag postgres:17-alpine cluster-monitor/postgres:17-alpine
-docker save -o cluster-monitor-images.tar cluster-monitor:0.4.1 cluster-monitor/postgres:17-alpine
+docker save -o cluster-monitor-images.tar cluster-monitor:0.5.0 cluster-monitor/postgres:17-alpine
 ```
 
 Windows 构建机也可以运行 `powershell -File scripts/export-images.ps1`，脚本会构建 Linux x86_64 镜像并输出 TAR 的 SHA-256。已有 0.1.0 部署可用 `release/cluster-monitor-upgrade-0.2.0-linux-amd64.zip` 升级 Web，操作见包内 `DEPLOY-zh-CN.md`。首次部署时仍需 PostgreSQL 镜像。
@@ -109,3 +109,11 @@ docker compose up -d --no-build --pull never
 
 - 0.2.0 使用 Next.js 16.4.6，包含[官方 11 月安全更新](https://nextjs.org/blog/november-2026-security-release)。
 - 当前 `pnpm audit --prod` 无高危项，仍有一项来自 ExcelJS 依赖的 `uuid` 中危提示；本系统没有调用该提示所涉及的 UUID v3/v5/v6 缓冲区接口。后续 ExcelJS 更新时应复查。
+
+## 批量增加专家
+
+入口：Polarion数据 → 批量增加专家。使用服务器配置的真实 Polarion REST API 读取项目、文档、工作项类型与评审角色。创建任务前必填操作工号和增加原因；作为本次申报信息保存，创建后不能更改。当前浏览器会话只能访问自己的任务，历史记录及明细仅管理员可查。
+
+输入双工作表：评审工作安排第 1 列为 itemId，第 2 行为检查项目编号，第 3 行为角色，第 4 行起为分配代号；分配角色按“角色、部门、工号”三列一组。最多 10MB、5000 个工作项。相同工号同角色去重，多角色冲突、无效用户、重复标识、文档外或类型不符的项目被拦截。
+
+只增加专家，保留原名单和角色；专家字段优先沿用该项目/工作项类型意见配置的 assessorField，否则使用 countMember；角色保存在 checklistAssessorRoles，不写 checklistResultData。必须预览后才能导入，预览后的工作项或角色配置改变会阻止保存。写前留存备份、写后回读核验。管理员记录保留工号、原因、范围、增加前后名单与结果。

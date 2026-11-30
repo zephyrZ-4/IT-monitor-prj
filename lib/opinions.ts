@@ -45,7 +45,7 @@ async function finish(job:Job,work:()=>Promise<void>,done="待操作"){
  catch(e){await pool().query("UPDATE opinion_jobs SET state='失败',error=$1 WHERE id=$2",[message(e),job.id]);await audit(job,"任务失败",{error:message(e)});}
 }
 async function rowsFor(job:string,item:string):Promise<InputRow[]>{return (await pool().query("SELECT value FROM opinion_rows WHERE job=$1 AND item=$2 ORDER BY id",[job,item])).rows.map(r=>r.value);}
-export async function createOpinionJob(keyId:string,project:string,filename:string,bytes:Buffer,requestId:string,document:string){
+export async function createOpinionJob(keyId:string,project:string,filename:string,bytes:Buffer,requestId:string,document:string,clientIp='unknown'){
  await ensureSchema();requireUUID(requestId);if(!project||project.length>120)throw Error("请输入项目 ID");
  if(!filename.toLowerCase().endsWith(".xlsx")||bytes.length>50*1024*1024||!bytes.length)throw Error("请选择不超过 50MB 的 XLSX 文件");
  client();if(!(await opinionRules()).some(r=>r.project===project))throw Error("管理员尚未允许该项目");
@@ -57,7 +57,7 @@ export async function createOpinionJob(keyId:string,project:string,filename:stri
   if(existing.rowCount){if(existing.rows[0].deleted_at)throw Error('任务已删除，请重新创建任务');if(existing.rows[0].content_hash!==digest)throw Error("同一上传请求不能更换文件或项目");await db.query("COMMIT");return {id:existing.rows[0].id};}
   const key=await db.query("SELECT total_uses-used_uses remaining FROM opinion_keys WHERE id=$1",[keyId]);if(key.rows[0].remaining<=0)throw Error("密钥剩余次数为 0，不能创建新任务");
   if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("已有任务运行，请稍后重试");
-  const r=await db.query("INSERT INTO opinion_jobs(id,key_id,request_id,project,filename,content_hash,state,document,document_title) VALUES($1,$2,$3,$4,$5,$6,'解析中',$7,$8) RETURNING *",[randomUUID(),keyId,requestId,project,filename.slice(0,250),digest,document,scope.title]);job=r.rows[0];await db.query("COMMIT");
+  const r=await db.query("INSERT INTO opinion_jobs(id,key_id,request_id,project,filename,content_hash,state,document,document_title,client_ip) VALUES($1,$2,$3,$4,$5,$6,'解析中',$7,$8,$9) RETURNING *",[randomUUID(),keyId,requestId,project,filename.slice(0,250),digest,document,scope.title,clientIp.slice(0,64)]);job=r.rows[0];await db.query("COMMIT");
  }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
  void finish(job,()=>parseAndMatch(job,bytes));return {id:job.id};
 }
@@ -84,7 +84,7 @@ async function parseAndMatch(job:Job,bytes:Buffer){
    if(current.rows[0].charged)throw Error("任务已扣次，请勿重复解析");
    const charged=await db.query("UPDATE opinion_keys k SET used_uses=used_uses+1 FROM tickets t WHERE k.id=$1 AND t.id=k.ticket_id AND t.status='已处理' AND used_uses<total_uses RETURNING k.id",[job.key_id]);
    if(!charged.rowCount)throw Error("密钥已停用或没有剩余次数，未创建可用任务");
-   await db.query("UPDATE opinion_jobs SET charged=true,row_count=$1,state='匹配中' WHERE id=$2",[count,job.id]);
+   await db.query("UPDATE opinion_jobs SET charged=true,used_at=now(),row_count=$1,state='匹配中' WHERE id=$2",[count,job.id]);
    await db.query("INSERT INTO opinion_audit(key_id,job,event,detail) VALUES($1,$2,'解析成功并扣次',$3)",[job.key_id,job.id,JSON.stringify({rows:count})]);
    await db.query("COMMIT");
   }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}

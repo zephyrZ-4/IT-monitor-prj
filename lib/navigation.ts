@@ -15,4 +15,5 @@ export const ticketMenuGroups = ticketCategoryEntries.map(([id, category]) => ({
 
 export const polarionSections = [
   { href: "/polarion/opinions", label: "意见填写", icon: "✎" },
+  { href: "/polarion/experts", label: "批量增加专家", icon: "♙" },
 ] as const;

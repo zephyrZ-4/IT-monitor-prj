@@ -37,7 +37,7 @@ async function handle(request:NextRequest,context:Context){
   if(path.join('/')==='upload'&&method==='POST'){
    const length=Number(request.headers.get('content-length'));if(length>51*1024*1024)throw Error('文件超过 50MB');
    const form=await request.formData(),file=form.get('file');if(!(file instanceof File)||!file.size||file.size>50*1024*1024)throw Error('请选择不超过 50MB 的 XLSX 文件');
-   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||'')));
+   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||''),(request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown').slice(0,64)));
   }
   if(path[0]==='jobs'&&path[1]){
    const id=path[1],action=path[2];const job=await ownedJob(session.id,id);

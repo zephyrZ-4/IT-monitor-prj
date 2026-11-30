@@ -3,6 +3,8 @@
 .topbar-logout:hover{color:#409eff;background:#ecf5ff;}
 .topbar-logout:focus-visible{outline:2px solid #409eff;outline-offset:2px;}
 .topbar-logout:disabled{opacity:.5;cursor:wait;}
+.expert-scope{grid-template-columns:repeat(3,minmax(0,1fr));}
+@media(max-width:850px){.expert-scope{grid-template-columns:1fr;}}
 /* Polarion opinion preview shares the platform's rectangular card layout. */
 .side-action {width:100%;background:transparent;color:inherit;border:0;border-left:3px solid transparent;text-align:left;}
 .history-note {white-space:pre-wrap;overflow-wrap:anywhere;min-width:170px;max-width:400px;}
