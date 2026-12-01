@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
 import type {ExpertPlan} from '@/lib/expert-assignment';
+import {createRequestId} from '@/lib/browser-request-id';
 type Choice={id:string;title:string};
 type Scope={title:string;total:number;types:{id:string;count:number;supported:boolean}[]};
 type Task={job:{id:string;document_title:string;target_type:string;employee_id:string;reason:string;state:string;error?:string;input_rows:number};page:number;total:number;selected:number;unpreviewed:number;blocked:number;plans:ExpertPlan[]};
@@ -38,7 +39,7 @@ export function ExpertWorkbench(){
   const extra=(latest as Scope).types.filter(t=>t.id!==type);
   if(extra.length&&!confirm(`文档包含其他类型：${extra.map(t=>`${t.id}（${t.count} 个）`).join('、')}。仅映射 ${type}，其他类型会被忽略并拦截。是否继续？`))return;
   const fingerprint=[project,document,type,employeeId.trim(),reason.trim(),file.name,file.size,file.lastModified].join('\0');
-  if(requestRef.current?.fingerprint!==fingerprint)requestRef.current={fingerprint,id:crypto.randomUUID()};
+  if(requestRef.current?.fingerprint!==fingerprint)requestRef.current={fingerprint,id:createRequestId()};
   const form=new FormData();form.set('file',file);form.set('project',project);form.set('document',document);form.set('type',type);form.set('employeeId',employeeId);form.set('reason',reason);form.set('requestId',requestRef.current!.id);
   const result=await api('upload',form);setId(result.id);setPage(0);setTask(await api('jobs/'+result.id+'?page=0'));setDetail(null);requestRef.current=null;
  }

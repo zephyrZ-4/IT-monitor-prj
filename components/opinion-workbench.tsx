@@ -2,6 +2,7 @@
 import { useCallback,useEffect,useRef,useState } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/format";
+import {createRequestId} from '@/lib/browser-request-id';
 type Job={id:string;project:string;document?:string;document_title?:string;filename:string;state:string;error?:string;charged:boolean;row_count:number;created_at:string};
 type Item={item:string;id?:string;title:string;status:string;state:string;error?:string;selected:boolean;has_preview:boolean};
 type Detail={job:Job;total:number;counts:{state:string;n:number}[];items:Item[]};
@@ -37,7 +38,7 @@ export function OpinionWorkbench(){
   const extra=Object.entries(latest.extra).map(([type,count])=>`${type}（${count} 个）`).join('、');
   if(extra&&!confirm(`文档工作项类型不统一，多出以下允许范围以外的类型：${extra}。这些工作项将被忽略并拦截，只映射 ${latest.allowed.join('、')}。是否继续？`))return;
   const fingerprint=[project,document,file.name,file.size,file.lastModified].join(':');
-  if(requestRef.current?.fingerprint!==fingerprint)requestRef.current={fingerprint,id:crypto.randomUUID()};
+  if(requestRef.current?.fingerprint!==fingerprint)requestRef.current={fingerprint,id:createRequestId()};
   const form=new FormData();form.set('file',file);form.set('project',project);form.set('document',document);form.set('requestId',requestRef.current!.id);
   const result=await api('upload','POST',form);setJobs(await api('jobs'));setId(result.id);setPage(0);setDetail(await api(`jobs/${result.id}/items?page=0`));requestRef.current=null;setMessage('任务已创建；解析成功后扣一次，解析失败不扣次。');
  }
