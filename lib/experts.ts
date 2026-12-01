@@ -93,7 +93,7 @@ export async function createExpertJob(owner:string,input:{project:string;documen
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'解析中',$13) RETURNING *`,[randomUUID(),owner,input.requestId,actor.employeeId,actor.reason,input.clientIp,input.project,input.document,scope.title,input.type,input.filename.slice(0,250),digest,connection.connectionVersion]);job=result.rows[0];
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
- void finish(job,()=>parseJob(job,input.bytes),'待预览');return {id:job.id};
+ void finish(job,()=>parseJob(job,input.bytes),'待导入');return {id:job.id};
 }
 async function parseJob(job:Job,bytes:Buffer){
  await requireConnectionVersion(job.connection_version);
@@ -114,6 +114,7 @@ async function parseJob(job:Job,bytes:Buffer){
    }
    const plan=mapExpertInputs([input],workitems,job.target_type,users,new Set(config.roles.map(r=>r.id)))[0];
    plan.roleNames=Object.fromEntries(config.roles.map(r=>[r.id,r.name]));
+   if(plan.state==='待预览')plan.state='待导入';
    await savePlan(job.id,plan);
   }
   await pool().query('UPDATE expert_jobs SET input_rows=$1,alias_count=$2 WHERE id=$3',[parsed.inputRows,parsed.aliasCount,job.id]);
@@ -143,20 +144,23 @@ export async function startExpertJob(owner:string,id:string,mode:'preview'|'impo
   await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042413)');job=await owned(owner,id);await requireConnectionVersion(job.connection_version);expertActor(job.employee_id,job.reason);
   if((await db.query('SELECT 1 FROM expert_jobs WHERE state=ANY($1)',[active])).rowCount)throw Error('已有专家任务运行，请稍后重试');
   const selected=await db.query('SELECT state FROM expert_items WHERE job=$1 AND selected',[id]);if(!selected.rowCount)throw Error('请选择可处理的工作项');
-  if(mode==='import'&&selected.rows.some(r=>r.state!=='已预览'))throw Error('请先预览全部选中工作项');
   await db.query('UPDATE expert_jobs SET state=$1,error=NULL,updated_at=now() WHERE id=$2',[mode==='preview'?'预览中':'导入中',id]);
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  await event(job.id,mode==='import'?'开始增加专家':'开始预览');
- void finish(job,()=>processItems(job,mode),mode==='preview'?'待操作':'导入结束（请查看明细）');
+ void finish(job,async()=>{
+  if(mode==='import')await processItems(job,'check');
+  await processItems(job,mode);
+ },mode==='preview'?'待导入':'导入结束（请查看明细）');
 }
-async function processItems(job:Job,mode:'preview'|'import'){
+async function processItems(job:Job,mode:'preview'|'check'|'import'){
  await requireConnectionVersion(job.connection_version);
  const scope=await expertScope(job.project,job.document);requireScope(scope,job.target_type);
  const members=new Set(scope.items.map(i=>i.id)),config=await configuration(job.project,job.target_type),p=await expertClient();
  const rows=(await pool().query('SELECT * FROM expert_items WHERE job=$1 AND selected ORDER BY item',[job.id])).rows;
  const users=await validUsers(rows.flatMap(r=>(r.plan as ExpertPlan).assignments.map(a=>a.userId)));
  for(const row of rows){
+  if(mode==='check'&&row.state==='已预览'&&row.baseline&&row.context_hash)continue;
   const old=row.plan as ExpertPlan;let attempted=false;
   try{
    if(!old.id)throw Error('工作项未匹配');
@@ -167,10 +171,10 @@ async function processItems(job:Job,mode:'preview'|'import'){
    plan.roleNames=Object.fromEntries(config.roles.map(r=>[r.id,r.name]));
    for(const a of plan.assignments)if(current.roleMap[a.userId]&&current.roleMap[a.userId]!==a.role)plan.errors.push(`工号 ${a.userId} 与原有角色记录冲突`);
    if(plan.errors.length)throw Error(plan.errors.join('；'));
-   if(mode==='preview'){
-    plan.state='已预览';await savePlan(job.id,plan,current.snapshot,config.signature);continue;
+   if(mode!=='import'){
+    plan.state=mode==='preview'?'已预览':'已校验';await savePlan(job.id,plan,current.snapshot,config.signature);continue;
    }
-   if(row.baseline!==current.snapshot||row.context_hash!==config.signature)throw Error('工作项或角色配置在预览后改变，请重新预览');
+   if(row.baseline!==current.snapshot||row.context_hash!==config.signature)throw Error('工作项或角色配置在校验后改变，请重新选择并重试');
    if(!plan.additions){plan.state='无变化';plan.selected=false;await savePlan(job.id,plan);await event(job.id,'无变化',{item:plan.itemId,id:plan.id});continue;}
    const roleMap={...current.roleMap};for(const a of plan.after)roleMap[a.userId]=a.role;
    const after={experts:plan.after,roles:roleMap};
@@ -182,7 +186,7 @@ async function processItems(job:Job,mode:'preview'|'import'){
    plan.state='导入成功';plan.selected=false;await savePlan(job.id,plan);
    await event(job.id,'增加专家成功',{item:plan.itemId,id:plan.id,added:plan.additions});
   }catch(e){
-   const plan={...old,state:mode==='preview'?'预览失败':attempted?'需核验':'导入失败',errors:[message(e)],selected:false};
+   const plan={...old,state:mode==='preview'?'预览失败':mode==='check'?'校验失败':attempted?'需核验':'导入失败',errors:[message(e)],selected:false};
    await savePlan(job.id,plan);await event(job.id,'处理异常',{item:old.itemId,error:message(e),mayHaveWritten:attempted});
   }
  }

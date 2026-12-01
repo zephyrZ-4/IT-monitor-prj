@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: cluster-monitor:0.6.1
+    image: cluster-monitor:0.6.2
     build: .
     restart: unless-stopped
     depends_on:

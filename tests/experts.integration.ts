@@ -37,8 +37,7 @@ async function main(){
   let task=await wait(job.id);assert.equal(task.total,3);assert.equal(task.selected,1);assert.equal(task.blocked,2);
   assert.deepEqual(task.plans.find(p=>p.itemId==='REQ-1')?.after.map(a=>a.userId),['4','1','2','3']);
   await assert.rejects(()=>expertTask(randomUUID(),job.id),/无权访问/);
-  await assert.rejects(()=>startExpertJob(owner,job.id,'import'),/预览/);
-  await startExpertJob(owner,job.id,'preview');task=await wait(job.id);assert.equal(task.unpreviewed,0);
+  assert.equal(task.job.state,'待导入');assert(task.unpreviewed>0,'无需手动预览即可导入');
   await startExpertJob(owner,job.id,'import');task=await wait(job.id);assert.equal(patches,1);assert.equal(task.plans.find(p=>p.itemId==='REQ-1')?.state,'导入成功');
   assert.equal(data.attributes.checklistResultData,'{"keep":true}');assert.equal(JSON.parse(data.attributes.checklistAssessorRoles)['4'],'reqdec');
   await selectExperts(owner,job.id,{all:true,selected:true});assert.equal((await expertTask(owner,job.id)).selected,0);
@@ -47,7 +46,7 @@ async function main(){
   await selectExperts(owner,stale.id,{itemId:'REQ-1',selected:true});await startExpertJob(owner,stale.id,'preview');await wait(stale.id);await startExpertJob(owner,stale.id,'import');task=await wait(stale.id);assert.equal(task.plans.find(p=>p.itemId==='REQ-1')?.state,'无变化');assert.equal(patches,1);
   const history=await polarionHistory({kind:'experts',employeeId:'T001'});assert.equal(history.total,2);assert(history.rows.some((r:any)=>r.id===job.id&&r.added_count===3&&r.reason===input.reason));
   const details=await polarionHistory({kind:'experts',job:job.id});assert.equal(details.total,3);
-  console.log('Expert integration passed: actor validation, true role resolution, document scope, deduplication, existing experts preserved, atomic fields, readback, stale preview, no-change and durable history.');
+  console.log('Expert integration passed: direct import without manual preview, automatic validation, actor validation, true role resolution, document scope, deduplication, existing experts preserved, atomic fields, readback, stale snapshot, no-change and durable history.');
  }finally{await new Promise<void>(r=>mock.close(()=>r()));await pool().end();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

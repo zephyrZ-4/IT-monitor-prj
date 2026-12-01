@@ -24,7 +24,9 @@ CREATE INDEX IF NOT EXISTS expert_history_employee ON expert_jobs(employee_id,cr
 CREATE INDEX IF NOT EXISTS expert_events_job ON expert_events(job,created_at DESC,id);
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS client_ip TEXT;
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
-UPDATE expert_jobs SET state='中断',error='服务已重启，请重新预览；写入中的工作项须核验' WHERE state IN ('解析中','预览中','导入中');
-UPDATE expert_items SET state='需重新预览',baseline=NULL WHERE state='已预览';
+UPDATE expert_jobs SET state='中断',error='服务已重启，请重新选择工作项后重试；写入中的工作项须核验' WHERE state IN ('解析中','预览中','导入中');
+UPDATE expert_items SET state='待导入',baseline=NULL WHERE state IN ('已预览','需重新预览');
 UPDATE expert_items SET state='需核验',selected=false WHERE state='写入中';
+UPDATE expert_jobs SET state='待导入' WHERE state IN ('待预览','待操作');
+UPDATE expert_items SET state='待导入' WHERE state='待预览';
 `;
