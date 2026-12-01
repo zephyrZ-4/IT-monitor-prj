@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: cluster-monitor:0.5.1
+    image: cluster-monitor:0.6.0
     build: .
     restart: unless-stopped
     depends_on:
@@ -35,6 +35,7 @@ services:
       POLARION_URL: ${POLARION_URL:-}
       POLARION_TOKEN: ${POLARION_TOKEN:-}
       ITEM_ID_FIELD: ${ITEM_ID_FIELD:-itemId}
+      POLARION_SETTINGS_KEY: ${POLARION_SETTINGS_KEY:-}
     ports:
       - "${WEB_PORT:-3000}:3000"
 volumes:

@@ -2,6 +2,10 @@ node_modules
 .next
 .env
 .env.local
+.env.*
+*.env
+backups
+*.dump
 example_datas
 release
 *.log

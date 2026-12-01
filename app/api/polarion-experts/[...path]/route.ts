@@ -23,8 +23,8 @@ async function handle(request:NextRequest,context:Context){
    const result=json({ok:true});result.cookies.set(cookieName,next,{httpOnly:true,sameSite:'strict',secure:process.env.COOKIE_SECURE==='true',path:'/',maxAge:8*3600});return result;
   }
   if(!session)return json({error:'操作会话已失效，请刷新页面'},401);
-  if(key==='projects'&&method==='GET')return json(await expertClient().projects());
-  if(key==='documents'&&method==='GET')return json(await expertClient().documents(request.nextUrl.searchParams.get('project')||''));
+  if(key==='projects'&&method==='GET')return json(await (await expertClient()).projects());
+  if(key==='documents'&&method==='GET')return json(await (await expertClient()).documents(request.nextUrl.searchParams.get('project')||''));
   if(key==='scope'&&method==='GET'){const {items,...scope}=await expertScope(request.nextUrl.searchParams.get('project')||'',request.nextUrl.searchParams.get('document')||'');return json(scope);}
   if(key==='upload'&&method==='POST'){
    if(Number(request.headers.get('content-length'))>11*1024*1024)throw Error('文件不能超过 10MB');

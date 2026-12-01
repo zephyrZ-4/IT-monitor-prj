@@ -4,6 +4,7 @@ import { DEFAULT_POLARION_CATEGORIES } from "@/lib/ticket-types";
 import { opinionSchema } from "./opinion-schema";
 import { historySchema } from "./history-schema";
 import { expertSchema } from "./expert-schema";
+import { initializeConnectionSettings } from "./connection-schema";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -157,6 +158,7 @@ async function createSchema(client: PoolClient): Promise<void> {
   await client.query(opinionSchema);
   await client.query(historySchema);
   await client.query(expertSchema);
+  await initializeConnectionSettings(client);
   const exists = await client.query("SELECT 1 FROM admins LIMIT 1");
   if (!exists.rowCount) {
     const username = process.env.ADMIN_USERNAME || "admin";

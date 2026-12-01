@@ -3,6 +3,10 @@
 .topbar-logout:hover{color:#409eff;background:#ecf5ff;}
 .topbar-logout:focus-visible{outline:2px solid #409eff;outline-offset:2px;}
 .topbar-logout:disabled{opacity:.5;cursor:wait;}
+.settings-fieldset{border:0;margin:0;padding:0;display:grid;gap:20px;max-width:900px;min-width:0;}
+.settings-fieldset .input{width:100%;min-width:0;height:40px;}
+.settings-fieldset small{line-height:1.6;}
+.settings-checkbox{display:flex;align-items:center;gap:8px;font-size:13px;}
 .polarion-admin-toolbar{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;}
 .polarion-form-row{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;}
 .polarion-form-row>.field{flex:0 1 320px;min-width:0;}

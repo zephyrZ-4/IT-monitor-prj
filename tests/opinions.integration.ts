@@ -1,3 +1,4 @@
+import {saveConnectionSettings,connectionSettings} from '../lib/connection-settings';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {randomUUID} from 'node:crypto';
@@ -20,7 +21,7 @@ async function main(){
   else{const data={type:'workitems',id:'test/WI-1',attributes:attrs,relationships:{module:{data:{type:'documents',id:'test/_default/Test'}},countMember:{data:[{type:'users',id:'1'}]}}};const extra={...data,id:'test/WI-2',attributes:{...attrs,id:'WI-2',itemId:'REQ-BLOCKED',type:'unsupported'}};res.end(JSON.stringify({data:req.url?.includes('/WI-1')?data:empty?[]:[data,extra]}));}
  });await new Promise<void>(r=>mock.listen(0,'0.0.0.0',r));process.env.POLARION_URL=`http://127.0.0.1:${(mock.address() as {port:number}).port}`;process.env.POLARION_TOKEN='mock';
  try{
-  await ensureSchema();const admin=(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id;
+  await ensureSchema();await saveConnectionSettings({url:process.env.POLARION_URL,itemIdField:'itemId',pat:process.env.POLARION_TOKEN,version:(await connectionSettings()).version},(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id);const admin=(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id;
   const ticket=await createTicket(validateTicket({type:'opinion-access',applicantName:'额度测试',employeeId:'K001'}),'integration-test');
   let found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.access_key,null);
   await decideTicket(ticket.id,'已处理','批准',admin,1);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.match(found.access_key,/^[A-Z0-9]{8}$/);assert.equal(found.remaining,1);

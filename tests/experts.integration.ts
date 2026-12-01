@@ -1,3 +1,4 @@
+import {saveConnectionSettings,connectionSettings} from '../lib/connection-settings';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {randomUUID} from 'node:crypto';
@@ -25,7 +26,7 @@ async function main(){
  });
  await new Promise<void>(r=>mock.listen(0,'127.0.0.1',r));process.env.POLARION_URL=`http://127.0.0.1:${(mock.address() as {port:number}).port}`;process.env.POLARION_TOKEN='mock';
  try{
-  await ensureSchema();const owner=randomUUID();await pool().query("INSERT INTO expert_sessions VALUES($1,now()+interval '1 hour')",[owner]);
+  await ensureSchema();await saveConnectionSettings({url:process.env.POLARION_URL,itemIdField:'itemId',pat:process.env.POLARION_TOKEN,version:(await connectionSettings()).version},(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id);const owner=randomUUID();await pool().query("INSERT INTO expert_sessions VALUES($1,now()+interval '1 hour')",[owner]);
   const wb=new ExcelJS.Workbook(),a=wb.addWorksheet('评审工作安排'),b=wb.addWorksheet('分配角色');
   a.addRows([['安排'],['编号',1,2,3,4],['itemId','需求设计工程师','需求设计工程师','需求设计工程师','需求设计工程师'],['REQ-1','角色1','角色2','角色3','角色1'],['REQ-2','角色1'],['OUTSIDE','角色1']]);b.addRows([['角色','部门','工号'],['角色1','','1'],['角色2','','2'],['角色3','','3']]);
   const bytes=Buffer.from(await wb.xlsx.writeBuffer()),input={project:'test',document:'_default/Test',type:'hardwareRequirement',employeeId:'T001',reason:'专家增加测试原因',clientIp:'192.0.2.1',filename:'experts.xlsx',bytes,requestId:randomUUID()};

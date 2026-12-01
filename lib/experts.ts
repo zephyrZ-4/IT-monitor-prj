@@ -3,26 +3,25 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pool,ensureSchema} from './db';
-import {Polarion,type WorkItem} from './checklist/polarion.js';
+import {type WorkItem} from './checklist/polarion.js';
 import {hash} from './checklist/mapping.js';
 import {parseExpertWorkbook,mapExpertInputs,type ExpertInput,type ExpertPlan,type ExpertWorkItem} from './expert-assignment';
 import {requireUUID,opinionRules} from './opinions';
 
+import {polarionClient,requireConnectionVersion} from './connection-settings';
+
 const active=['解析中','预览中','导入中'];
-type Job={id:string;owner_hash:string;project:string;document:string;target_type:string;employee_id:string;reason:string;state:string};
+type Job={connection_version:number;id:string;owner_hash:string;project:string;document:string;target_type:string;employee_id:string;reason:string;state:string};
 type Role={id:string;name:string};
 const message=(e:unknown)=>e instanceof Error?e.message:'处理失败';
-export function expertClient(){
- if(!process.env.POLARION_URL||!process.env.POLARION_TOKEN)throw Error('管理员尚未配置 Polarion 地址和 PAT');
- return new Polarion(process.env.POLARION_URL,process.env.POLARION_TOKEN,process.env.ITEM_ID_FIELD||'itemId');
-}
+export const expertClient=polarionClient;
 export function expertActor(employee:unknown,reason:unknown){
  if(typeof employee!=='string'||!employee.trim()||employee.trim().length>60)throw Error('请填写 1–60 个字符的操作工号');
  if(typeof reason!=='string'||!reason.trim()||reason.trim().length>2000)throw Error('请填写 1–2000 个字符的增加原因');
  return {employeeId:employee.trim(),reason:reason.trim()};
 }
 export async function expertScope(project:string,document:string){
- const scope=await expertClient().documentItems(project,document);
+ const scope=await (await expertClient()).documentItems(project,document);
  const types=new Map<string,number>();for(const wi of scope.items){const type=String(wi.attributes.type||'');if(type)types.set(type,(types.get(type)||0)+1);}
  return {...scope,total:scope.items.length,types:[...types].map(([id,count])=>({id,count,supported:id!=='heading'}))};
 }
@@ -34,13 +33,13 @@ async function configuration(project:string,type:string){
  const rule=(await opinionRules()).find(r=>r.project===project&&r.type===type);
  const field=rule?.assessorField||'countMember';
  if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(field))throw Error('评审专家字段配置无效');
- const {body}=await expertClient().request(`/projects/${encodeURIComponent(project)}/enumerations/~/ExpertRole/~`);
+ const {body}=await (await expertClient()).request(`/projects/${encodeURIComponent(project)}/enumerations/~/ExpertRole/~`);
  const roles=(body.data.attributes.options as Role[]).filter(r=>r.id&&r.name);
  if(!roles.length)throw Error('此项目未配置 ExpertRole 评审角色');
  return {field,roles,signature:hash({field,roles})};
 }
 async function existing(project:string,id:string,field:string){
- const p=expertClient();
+ const p=await expertClient();
  const result=await p.request(p.path(project,id)+'?'+new URLSearchParams({'fields[workitems]':`id,title,type,status,module,updated,${p.field},${field},checklistAssessorRoles`}));
  const data=result.body.data as WorkItem;
  const raw=data.attributes.checklistAssessorRoles;
@@ -55,7 +54,7 @@ async function existing(project:string,id:string,field:string){
  return {...result,data,wi,roleMap:roleMap as Record<string,string>,snapshot:hash(data)};
 }
 async function validUsers(ids:string[]){
- const users=new Set<string>();const p=expertClient();
+ const users=new Set<string>();const p=await expertClient();
  for(const id of [...new Set(ids)])try{await p.request('/users/'+encodeURIComponent(id));users.add(id);}catch(e){if(!/HTTP 404/.test(message(e)))throw e;}
  return users;
 }
@@ -82,21 +81,22 @@ async function finish(job:Job,work:()=>Promise<void>,state:string){
 export async function createExpertJob(owner:string,input:{project:string;document:string;type:string;employeeId:unknown;reason:unknown;clientIp:string;filename:string;bytes:Buffer;requestId:string}){
  await ensureSchema();const actor=expertActor(input.employeeId,input.reason);requireUUID(input.requestId);
  if(!input.filename.toLowerCase().endsWith('.xlsx')||!input.bytes.length||input.bytes.length>10*1024*1024)throw Error('请选择不超过 10MB 的双 Sheet XLSX 文件');
- const scope=await expertScope(input.project,input.document);requireScope(scope,input.type);
+ const connection=await expertClient();const scope=await expertScope(input.project,input.document);requireScope(scope,input.type);
  const digest=hash({project:input.project,document:input.document,type:input.type,...actor,bytes:input.bytes.toString('base64')});
  const db=await pool().connect();let job:Job;
  try{
-  await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042413)');
+  await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042413)');await requireConnectionVersion(connection.connectionVersion);
   const previous=await db.query('SELECT id,digest FROM expert_jobs WHERE owner_hash=$1 AND request_id=$2',[owner,input.requestId]);
   if(previous.rowCount){if(previous.rows[0].digest!==digest)throw Error('相同请求不能更换文件、范围、工号或原因');await db.query('COMMIT');return {id:previous.rows[0].id};}
   if((await db.query('SELECT 1 FROM expert_jobs WHERE state=ANY($1)',[active])).rowCount)throw Error('已有专家任务运行，请稍后重试');
-  const result=await db.query(`INSERT INTO expert_jobs(id,owner_hash,request_id,employee_id,reason,client_ip,project,document,document_title,target_type,filename,digest,state)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'解析中') RETURNING *`,[randomUUID(),owner,input.requestId,actor.employeeId,actor.reason,input.clientIp,input.project,input.document,scope.title,input.type,input.filename.slice(0,250),digest]);job=result.rows[0];
+  const result=await db.query(`INSERT INTO expert_jobs(id,owner_hash,request_id,employee_id,reason,client_ip,project,document,document_title,target_type,filename,digest,state,connection_version)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'解析中',$13) RETURNING *`,[randomUUID(),owner,input.requestId,actor.employeeId,actor.reason,input.clientIp,input.project,input.document,scope.title,input.type,input.filename.slice(0,250),digest,connection.connectionVersion]);job=result.rows[0];
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
  void finish(job,()=>parseJob(job,input.bytes),'待预览');return {id:job.id};
 }
 async function parseJob(job:Job,bytes:Buffer){
+ await requireConnectionVersion(job.connection_version);
  const directory=await mkdtemp(join(tmpdir(),'expert-assignment-'));
  try{
   const file=join(directory,'input.xlsx');await writeFile(file,bytes);const parsed=await parseExpertWorkbook(file);
@@ -104,7 +104,7 @@ async function parseJob(job:Job,bytes:Buffer){
   const scope=await expertScope(job.project,job.document);requireScope(scope,job.target_type);
   const config=await configuration(job.project,job.target_type),inputs=resolveRoles(parsed.items,config.roles);
   const users=await validUsers(inputs.flatMap(i=>i.assignments.map(a=>a.userId)));
-  const indexed=new Map<string,WorkItem[]>();for(const wi of scope.items){const id=String(wi.attributes[expertClient().field]??'').trim();if(id)indexed.set(id,[...(indexed.get(id)||[]),wi]);}
+  const itemField=(await expertClient()).field;const indexed=new Map<string,WorkItem[]>();for(const wi of scope.items){const id=String(wi.attributes[itemField]??'').trim();if(id)indexed.set(id,[...(indexed.get(id)||[]),wi]);}
   for(const input of inputs){
    const found=indexed.get(input.itemId)||[];let workitems:ExpertWorkItem[]=[];
    if(found.length>1)input.errors.push(`所选文档内 itemId 匹配 ${found.length} 个工作项`);
@@ -140,7 +140,7 @@ export async function selectExperts(owner:string,id:string,input:{all?:boolean;i
 export async function startExpertJob(owner:string,id:string,mode:'preview'|'import'){
  const db=await pool().connect();let job:Job;
  try{
-  await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042413)');job=await owned(owner,id);expertActor(job.employee_id,job.reason);
+  await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042413)');job=await owned(owner,id);await requireConnectionVersion(job.connection_version);expertActor(job.employee_id,job.reason);
   if((await db.query('SELECT 1 FROM expert_jobs WHERE state=ANY($1)',[active])).rowCount)throw Error('已有专家任务运行，请稍后重试');
   const selected=await db.query('SELECT state FROM expert_items WHERE job=$1 AND selected',[id]);if(!selected.rowCount)throw Error('请选择可处理的工作项');
   if(mode==='import'&&selected.rows.some(r=>r.state!=='已预览'))throw Error('请先预览全部选中工作项');
@@ -151,8 +151,9 @@ export async function startExpertJob(owner:string,id:string,mode:'preview'|'impo
  void finish(job,()=>processItems(job,mode),mode==='preview'?'待操作':'导入结束（请查看明细）');
 }
 async function processItems(job:Job,mode:'preview'|'import'){
+ await requireConnectionVersion(job.connection_version);
  const scope=await expertScope(job.project,job.document);requireScope(scope,job.target_type);
- const members=new Set(scope.items.map(i=>i.id)),config=await configuration(job.project,job.target_type),p=expertClient();
+ const members=new Set(scope.items.map(i=>i.id)),config=await configuration(job.project,job.target_type),p=await expertClient();
  const rows=(await pool().query('SELECT * FROM expert_items WHERE job=$1 AND selected ORDER BY item',[job.id])).rows;
  const users=await validUsers(rows.flatMap(r=>(r.plan as ExpertPlan).assignments.map(a=>a.userId)));
  for(const row of rows){
