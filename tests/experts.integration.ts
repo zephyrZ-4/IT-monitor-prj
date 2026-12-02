@@ -22,6 +22,8 @@ async function main(){
    data={...data,attributes:{...data.attributes,...body.attributes,updated:'v'+(++version)},relationships:{...data.relationships,...body.relationships}};patches++;res.end('{}');return;
   }
   const other={...data,id:'test/WI-2',attributes:{...data.attributes,id:'WI-2',itemId:'REQ-2',type:'other'}};
+  const query=new URL(req.url!,'http://mock').searchParams.get('query')||'';
+  if(query.includes('w.C_TYPE=')){const values=query.includes("w.C_TYPE='other'")?[other]:[data];res.end(JSON.stringify({data:values,meta:{totalCount:values.length}}));return;}
   res.end(JSON.stringify({data:req.url?.includes('/WI-1')?data:[data,other]}));
  });
  await new Promise<void>(r=>mock.listen(0,'127.0.0.1',r));process.env.POLARION_URL=`http://127.0.0.1:${(mock.address() as {port:number}).port}`;process.env.POLARION_TOKEN='mock';

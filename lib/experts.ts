@@ -7,6 +7,7 @@ import {type WorkItem} from './checklist/polarion.js';
 import {hash} from './checklist/mapping.js';
 import {parseExpertWorkbook,mapExpertInputs,type ExpertInput,type ExpertPlan,type ExpertWorkItem} from './expert-assignment';
 import {requireUUID,opinionRules} from './opinions';
+import {ruleForType} from './opinion-policy';
 
 import {polarionClient,requireConnectionVersion} from './connection-settings';
 
@@ -21,16 +22,15 @@ export function expertActor(employee:unknown,reason:unknown){
  return {employeeId:employee.trim(),reason:reason.trim()};
 }
 export async function expertScope(project:string,document:string){
- const scope=await (await expertClient()).documentItems(project,document);
- const types=new Map<string,number>();for(const wi of scope.items){const type=String(wi.attributes.type||'');if(type)types.set(type,(types.get(type)||0)+1);}
- return {...scope,total:scope.items.length,types:[...types].map(([id,count])=>({id,count,supported:id!=='heading'}))};
+ const scope=await (await expertClient()).documentSummary(project,document);
+ return {...scope,types:scope.types.map(t=>({...t,supported:t.id!=='heading'}))};
 }
 function requireScope(scope:Awaited<ReturnType<typeof expertScope>>,type:string){
  if(!scope.total)throw Error('文档不包含工作项，不能映射');
  if(type==='heading'||!scope.types.some(t=>t.id===type))throw Error('文档中没有所选类型的可分配工作项');
 }
 async function configuration(project:string,type:string){
- const rule=(await opinionRules()).find(r=>r.project===project&&r.type===type);
+ const rule=ruleForType(type,await opinionRules());
  const field=rule?.assessorField||'countMember';
  if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(field))throw Error('评审专家字段配置无效');
  const {body}=await (await expertClient()).request(`/projects/${encodeURIComponent(project)}/enumerations/~/ExpertRole/~`);
@@ -104,7 +104,8 @@ async function parseJob(job:Job,bytes:Buffer){
   const scope=await expertScope(job.project,job.document);requireScope(scope,job.target_type);
   const config=await configuration(job.project,job.target_type),inputs=resolveRoles(parsed.items,config.roles);
   const users=await validUsers(inputs.flatMap(i=>i.assignments.map(a=>a.userId)));
-  const itemField=(await expertClient()).field;const indexed=new Map<string,WorkItem[]>();for(const wi of scope.items){const id=String(wi.attributes[itemField]??'').trim();if(id)indexed.set(id,[...(indexed.get(id)||[]),wi]);}
+  const p=await expertClient(),matched=await p.documentItems(job.project,job.document,inputs.map(i=>i.itemId));
+  const itemField=p.field;const indexed=new Map<string,WorkItem[]>();for(const wi of matched.items){const id=String(wi.attributes[itemField]??'').trim();if(id)indexed.set(id,[...(indexed.get(id)||[]),wi]);}
   for(const input of inputs){
    const found=indexed.get(input.itemId)||[];let workitems:ExpertWorkItem[]=[];
    if(found.length>1)input.errors.push(`所选文档内 itemId 匹配 ${found.length} 个工作项`);
@@ -156,7 +157,7 @@ export async function startExpertJob(owner:string,id:string,mode:'preview'|'impo
 async function processItems(job:Job,mode:'preview'|'check'|'import'){
  await requireConnectionVersion(job.connection_version);
  const scope=await expertScope(job.project,job.document);requireScope(scope,job.target_type);
- const members=new Set(scope.items.map(i=>i.id)),config=await configuration(job.project,job.target_type),p=await expertClient();
+ const config=await configuration(job.project,job.target_type),p=await expertClient();
  const rows=(await pool().query('SELECT * FROM expert_items WHERE job=$1 AND selected ORDER BY item',[job.id])).rows;
  const users=await validUsers(rows.flatMap(r=>(r.plan as ExpertPlan).assignments.map(a=>a.userId)));
  for(const row of rows){
@@ -165,7 +166,7 @@ async function processItems(job:Job,mode:'preview'|'check'|'import'){
   try{
    if(!old.id)throw Error('工作项未匹配');
    const current=await existing(job.project,old.id,config.field);
-   if(!members.has(current.data.id)||current.data.relationships?.module?.data?.id!==job.project+'/'+job.document)throw Error('工作项不再属于所选文档');
+   if(current.data.relationships?.module?.data?.id!==job.project+'/'+job.document)throw Error('工作项不再属于所选文档');
    if(current.wi.itemId!==old.itemId)throw Error('itemId 已改变，请重新创建任务');
    const plan=mapExpertInputs([{...old,errors:[]}],[current.wi],job.target_type,users,new Set(config.roles.map(r=>r.id)))[0];
    plan.roleNames=Object.fromEntries(config.roles.map(r=>[r.id,r.name]));

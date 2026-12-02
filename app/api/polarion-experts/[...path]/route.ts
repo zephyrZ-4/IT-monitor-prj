@@ -24,8 +24,8 @@ async function handle(request:NextRequest,context:Context){
   }
   if(!session)return json({error:'操作会话已失效，请刷新页面'},401);
   if(key==='projects'&&method==='GET')return json(await (await expertClient()).projects());
-  if(key==='documents'&&method==='GET')return json(await (await expertClient()).documents(request.nextUrl.searchParams.get('project')||''));
-  if(key==='scope'&&method==='GET'){const {items,...scope}=await expertScope(request.nextUrl.searchParams.get('project')||'',request.nextUrl.searchParams.get('document')||'');return json(scope);}
+  if(key==='documents'&&method==='GET')return json(await (await expertClient()).documents(request.nextUrl.searchParams.get('project')||'',{search:request.nextUrl.searchParams.get('search')||'',offset:Number(request.nextUrl.searchParams.get('offset'))||0,refresh:request.nextUrl.searchParams.get('refresh')==='1'}));
+  if(key==='scope'&&method==='GET')return json(await expertScope(request.nextUrl.searchParams.get('project')||'',request.nextUrl.searchParams.get('document')||''));
   if(key==='upload'&&method==='POST'){
    if(Number(request.headers.get('content-length'))>11*1024*1024)throw Error('文件不能超过 10MB');
    const form=await request.formData(),file=form.get('file');if(!(file instanceof File)||!file.size||file.size>10*1024*1024)throw Error('请选择不超过 10MB 的 XLSX 文件');

@@ -1,8 +1,20 @@
 import {pool,ensureSchema} from './db';
 import {encryptPat,decryptPat} from './polarion-secret';
 import {Polarion} from './checklist/polarion.js';
-type Row={url:string;item_id_field:string;pat_encrypted:string;version:number;target_version:number;updated_at:Date};
-type Input={url?:unknown;itemIdField?:unknown;pat?:unknown;clearPat?:unknown;version?:unknown};
+import {SvnReader,svnAddress} from './checklist/svn.js';
+type Row={url:string;item_id_field:string;pat_encrypted:string;svn_url:string;svn_username:string;svn_password_encrypted:string;version:number;target_version:number;updated_at:Date};
+type Input={url?:unknown;itemIdField?:unknown;pat?:unknown;clearPat?:unknown;version?:unknown;svnUrl?:unknown;svnUsername?:unknown;svnPassword?:unknown;clearSvnPassword?:unknown;kind?:unknown};
+export function normalizeSvn(input:Input){
+ if(input.svnUrl!==undefined&&(typeof input.svnUrl!=='string'||input.svnUrl.length>2048))throw Error('SVN 自定义地址无效');
+ const custom=typeof input.svnUrl==='string'?input.svnUrl.trim():undefined;
+ if(custom)svnAddress('',custom);
+ if(input.svnUsername!==undefined&&(typeof input.svnUsername!=='string'||input.svnUsername.length>200||/[:\x00-\x1f]/.test(input.svnUsername)))throw Error('SVN 账号无效，不能包含冒号或控制字符');
+ if(input.svnPassword!==undefined&&(typeof input.svnPassword!=='string'||input.svnPassword.length>4096||/[\r\n\x00]/.test(input.svnPassword)))throw Error('SVN 密码格式无效');
+ if(input.clearSvnPassword!==undefined&&typeof input.clearSvnPassword!=='boolean')throw Error('SVN 密码清除选项无效');
+ const password=typeof input.svnPassword==='string'?input.svnPassword:'';
+ if(password&&input.clearSvnPassword)throw Error('请勿同时填写新 SVN 密码和选择清除密码');
+ return {custom,username:typeof input.svnUsername==='string'?input.svnUsername.trim():undefined,password,clearPassword:input.clearSvnPassword===true};
+}
 export function normalizeConnection(input:Input){
  if(typeof input.url!=='string'||!input.url.trim()||input.url.length>2048)throw Error('请填写 Polarion URL');
  let url:URL;try{url=new URL(input.url.trim());}catch{throw Error('Polarion URL 格式无效');}
@@ -18,8 +30,9 @@ export function normalizeConnection(input:Input){
  return {url:url.origin+pathname,itemIdField:input.itemIdField.trim(),pat,clearPat:input.clearPat===true};
 }
 async function stored(){await ensureSchema();return (await pool().query<Row>('SELECT * FROM polarion_connection_settings WHERE id=1')).rows[0];}
-function publicValue(row:Row){return {url:row.url,itemIdField:row.item_id_field,hasPat:!!row.pat_encrypted,version:row.version,targetVersion:row.target_version,updatedAt:row.updated_at};}
+function publicValue(row:Row){return {url:row.url,itemIdField:row.item_id_field,hasPat:!!row.pat_encrypted,svnUrl:row.svn_url,svnUsername:row.svn_username,hasSvnPassword:!!row.svn_password_encrypted,effectiveSvnUrl:row.url||row.svn_url?svnAddress(row.url,row.svn_url):'',version:row.version,targetVersion:row.target_version,updatedAt:row.updated_at};}
 export async function connectionSettings(){return publicValue(await stored());}
+export async function svnClient(){const row=await stored();return new SvnReader(svnAddress(row.url,row.svn_url),row.svn_username,decryptPat(row.svn_password_encrypted,'SVN 密码'));}
 export async function polarionClient(){
  const row=await stored(),token=decryptPat(row.pat_encrypted);
  if(!row.url||!token)throw Error('管理员尚未在“系统管理 → 设置”配置 Polarion 地址和 PAT');
@@ -29,7 +42,7 @@ export async function requireConnectionVersion(version:number){
  const row=await stored();if(row.target_version!==version)throw Error('Polarion 地址或标识字段已改变，请按当前连接重新创建任务');
 }
 export async function saveConnectionSettings(input:Input,adminId:string){
- const value=normalizeConnection(input);if(!Number.isSafeInteger(input.version))throw Error('请刷新设置后重试');
+ const value=normalizeConnection(input),svn=normalizeSvn(input);if(!Number.isSafeInteger(input.version))throw Error('请刷新设置后重试');
  await ensureSchema();const db=await pool().connect();
  try{
   await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8042412)');await db.query('SELECT pg_advisory_xact_lock(8042413)');
@@ -39,14 +52,19 @@ export async function saveConnectionSettings(input:Input,adminId:string){
   if(running.rowCount)throw Error('任务正在运行，请等待完成后修改连接配置');
   const patChanged=value.clearPat||!!value.pat,encrypted=value.clearPat?'':value.pat?encryptPat(value.pat):before.pat_encrypted;
   const targetChanged=before.url.replace(/\/+$/,'').replace(/\/polarion$/,'')!==value.url.replace(/\/polarion$/,'')||before.item_id_field!==value.itemIdField;
-  const after=(await db.query<Row>('UPDATE polarion_connection_settings SET url=$1,item_id_field=$2,pat_encrypted=$3,version=version+1,target_version=target_version+$4,updated_at=now() WHERE id=1 RETURNING *',[value.url,value.itemIdField,encrypted,targetChanged?1:0])).rows[0];
-  await db.query('INSERT INTO polarion_connection_audit(admin_id,version,url,item_id_field,pat_changed) VALUES($1,$2,$3,$4,$5)',[adminId,after.version,value.url,value.itemIdField,patChanged]);
+  const svnPassword=svn.clearPassword?'':svn.password?encryptPat(svn.password):before.svn_password_encrypted;
+  const after=(await db.query<Row>('UPDATE polarion_connection_settings SET url=$1,item_id_field=$2,pat_encrypted=$3,version=version+1,target_version=target_version+$4,svn_url=$5,svn_username=$6,svn_password_encrypted=$7,updated_at=now() WHERE id=1 RETURNING *',[value.url,value.itemIdField,encrypted,targetChanged?1:0,svn.custom??before.svn_url,svn.username??before.svn_username,svnPassword])).rows[0];
+  await db.query('INSERT INTO polarion_connection_audit(admin_id,version,url,item_id_field,pat_changed,svn_url,svn_username,svn_password_changed) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[adminId,after.version,value.url,value.itemIdField,patChanged,after.svn_url,after.svn_username,svn.clearPassword||!!svn.password]);
   await db.query('COMMIT');return publicValue(after);
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
 }
 export async function testConnectionSettings(input:Input){
  const value=normalizeConnection(input),row=await stored();
  if(row.version!==input.version)throw Error('配置已被更新，请刷新后重试');
+ if(input.kind==='svn'){
+  const svn=normalizeSvn(input),password=svn.clearPassword?'':svn.password||decryptPat(row.svn_password_encrypted,'SVN 密码');
+  return new SvnReader(svnAddress(value.url,svn.custom??row.svn_url),svn.username??row.svn_username,password).test();
+ }
  const token=value.clearPat?'':value.pat||decryptPat(row.pat_encrypted);if(!token)throw Error('请填写 PAT');
  try{
   const p=new Polarion(value.url,token,value.itemIdField);
