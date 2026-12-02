@@ -9,26 +9,27 @@ import { readFirstSheet } from "./checklist/excel-reader.js";
 import { type WorkItem } from "./checklist/polarion.js";
 
 import {polarionClient,requireConnectionVersion} from "./connection-settings";
+import {globalChecklistTemplate,globalChecklistTypes} from './checklist-templates';
+import {ruleForType,commonOpinionRule,requireTaskTemplate,workItemChecklistType} from './opinion-policy';
 
-type Job={connection_version:number;id:string;key_id:string;project:string;document:string;document_title:string;state:string;charged:boolean;cancelled:boolean};
+type Job={connection_version:number;id:string;key_id:string;project:string;document:string;document_title:string;checklist_type:string|null;checklist_title:string|null;state:string;charged:boolean;cancelled:boolean};
 const active=["解析中","匹配中","预览中","导入中"];
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function requireUUID(id:string){if(!uuid.test(id))throw Error("任务标识无效");}
 const client=polarionClient;
 export async function opinionRules(){await ensureSchema();return (await pool().query("SELECT value FROM opinion_settings WHERE id=1")).rows[0].value as OpinionRule[];}
-export async function opinionProjects(){const allowed=new Set((await opinionRules()).map(r=>r.project));return (await (await client()).projects()).filter(p=>allowed.has(p.id));}
-export async function opinionDocuments(project:string){if(!(await opinionRules()).some(r=>r.project===project))throw Error('该项目尚未配置允许规则');return (await client()).documents(project);}
+export async function opinionProjects(){return (await client()).projects();}
+export async function opinionDocuments(project:string,options?:{search?:string;offset?:number;refresh?:boolean}){return (await client()).documents(project,options);}
 export async function opinionDocumentScope(project:string,document:string){
  if(!document)throw Error('请先选择文档；旧任务请按文档重新上传');
- const rules=(await opinionRules()).filter(r=>r.project===project),allowed=new Set(rules.map(r=>r.type));
- if(!allowed.size)throw Error('该项目尚未配置允许规则');
- const data=await (await client()).documentItems(project,document),extra:Record<string,number>={};let eligible=0;
- for(const i of data.items){const t=String(i.attributes.type||'未定义');if(allowed.has(t))eligible++;else extra[t]=(extra[t]||0)+1;}
- return {...data,total:data.items.length,eligible,allowed:[...allowed],extra};
+ const rules=await opinionRules(),allowed=new Set<string>();
+ const data=await (await client()).documentSummary(project,document),extra:Record<string,number>={};let eligible=0;
+ for(const type of data.types){if(ruleForType(type.id,rules)){allowed.add(type.id);eligible+=type.count;}else extra[type.id||'未定义']=type.count;}
+ return {...data,eligible,allowed:[...allowed],extra};
 }
 function requireMappable(scope:{total:number;eligible:number}){if(!scope.total)throw Error('文档不包含工作项，不能映射');if(!scope.eligible)throw Error('文档没有允许类型的工作项，不能映射');}
 export async function saveOpinionRules(value:unknown){
- const rules=validateRules(value);await ensureSchema();const db=await pool().connect();
+ const rules=validateRules(validateRules(value).map(commonOpinionRule));await ensureSchema();const db=await pool().connect();
  try{await db.query("BEGIN");await db.query("SELECT pg_advisory_xact_lock(8042412)");
  if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("任务运行中，请等待完成后修改配置");
  await db.query("UPDATE opinion_settings SET value=$1 WHERE id=1",[JSON.stringify(rules)]);await db.query("COMMIT");
@@ -43,19 +44,22 @@ async function finish(job:Job,work:()=>Promise<void>,done="待操作"){
  catch(e){await pool().query("UPDATE opinion_jobs SET state='失败',error=$1 WHERE id=$2",[message(e),job.id]);await audit(job,"任务失败",{error:message(e)});}
 }
 async function rowsFor(job:string,item:string):Promise<InputRow[]>{return (await pool().query("SELECT value FROM opinion_rows WHERE job=$1 AND item=$2 ORDER BY id",[job,item])).rows.map(r=>r.value);}
-export async function createOpinionJob(keyId:string,project:string,filename:string,bytes:Buffer,requestId:string,document:string,clientIp='unknown'){
+export async function createOpinionJob(keyId:string,project:string,filename:string,bytes:Buffer,requestId:string,document:string,clientIp='unknown',selectedTemplate=''){
  await ensureSchema();requireUUID(requestId);if(!project||project.length>120)throw Error("请输入项目 ID");
  if(!filename.toLowerCase().endsWith(".xlsx")||bytes.length>50*1024*1024||!bytes.length)throw Error("请选择不超过 50MB 的 XLSX 文件");
- const connection=await client();if(!(await opinionRules()).some(r=>r.project===project))throw Error("管理员尚未允许该项目");
+ if(!selectedTemplate)throw Error('请先选择检查单模板');
+ const connection=await client(),template=(await globalChecklistTypes()).find(t=>t.id===selectedTemplate);
+ if(!template)throw Error('选择的全局检查单模板不存在，请刷新后重试');
+ await globalChecklistTemplate(selectedTemplate,true);
  const scope=await opinionDocumentScope(project,document);requireMappable(scope);
- const digest=tokenHash(project+"\0"+document+"\0"+bytes.toString("base64"));
+ const digest=tokenHash(project+"\0"+document+"\0"+selectedTemplate+"\0"+bytes.toString("base64"));
  const db=await pool().connect();let job:Job;
  try{await db.query("BEGIN");await db.query("SELECT pg_advisory_xact_lock(8042412)");await requireActiveKey(keyId,db);await requireConnectionVersion(connection.connectionVersion);
   const existing=await db.query("SELECT id,content_hash,deleted_at FROM opinion_jobs WHERE key_id=$1 AND request_id=$2",[keyId,requestId]);
-  if(existing.rowCount){if(existing.rows[0].deleted_at)throw Error('任务已删除，请重新创建任务');if(existing.rows[0].content_hash!==digest)throw Error("同一上传请求不能更换文件或项目");await db.query("COMMIT");return {id:existing.rows[0].id};}
+  if(existing.rowCount){if(existing.rows[0].deleted_at)throw Error('任务已删除，请重新创建任务');if(existing.rows[0].content_hash!==digest)throw Error("同一上传请求不能更换文件、项目、文档或检查单模板");await db.query("COMMIT");return {id:existing.rows[0].id};}
   const key=await db.query("SELECT total_uses-used_uses remaining FROM opinion_keys WHERE id=$1",[keyId]);if(key.rows[0].remaining<=0)throw Error("密钥剩余次数为 0，不能创建新任务");
   if((await db.query("SELECT 1 FROM opinion_jobs WHERE state=ANY($1) LIMIT 1",[active])).rowCount)throw Error("已有任务运行，请稍后重试");
-  const r=await db.query("INSERT INTO opinion_jobs(id,key_id,request_id,project,filename,content_hash,state,document,document_title,client_ip,connection_version) VALUES($1,$2,$3,$4,$5,$6,'解析中',$7,$8,$9,$10) RETURNING *",[randomUUID(),keyId,requestId,project,filename.slice(0,250),digest,document,scope.title,clientIp.slice(0,64),connection.connectionVersion]);job=r.rows[0];await db.query("COMMIT");
+  const r=await db.query("INSERT INTO opinion_jobs(id,key_id,request_id,project,filename,content_hash,state,document,document_title,client_ip,connection_version,checklist_type,checklist_title) VALUES($1,$2,$3,$4,$5,$6,'解析中',$7,$8,$9,$10,$11,$12) RETURNING *",[randomUUID(),keyId,requestId,project,filename.slice(0,250),digest,document,scope.title,clientIp.slice(0,64),connection.connectionVersion,template.id,template.title]);job=r.rows[0];await db.query("COMMIT");
  }catch(e){await db.query("ROLLBACK");throw e;}finally{db.release();}
  void finish(job,()=>parseAndMatch(job,bytes));return {id:job.id};
 }
@@ -92,41 +96,46 @@ async function parseAndMatch(job:Job,bytes:Buffer){
 }
 async function matchItems(job:Job){
  await requireConnectionVersion(job.connection_version);
- const polarion=await client(),scope=await opinionDocumentScope(job.project,job.document);requireMappable(scope);
- const byItem=new Map<string,WorkItem[]>();for(const data of scope.items){const value=String(data.attributes[polarion.field]??'').trim();if(value)byItem.set(value,[...(byItem.get(value)||[]),data]);}
  const items=(await pool().query("SELECT item FROM opinion_items WHERE job=$1 ORDER BY item",[job.id])).rows;
+ const polarion=await client(),scope=await opinionDocumentScope(job.project,job.document);requireMappable(scope);
+ const matched=await polarion.documentItems(job.project,job.document,items.map(i=>i.item));
+ const byItem=new Map<string,WorkItem[]>();for(const data of matched.items){const value=String(data.attributes[polarion.field]??'').trim();if(value)byItem.set(value,[...(byItem.get(value)||[]),data]);}
  for(const item of items){try{
   await requireActiveKey(job.key_id);const found=byItem.get(item.item)||[];if(found.length!==1)throw Error(`所选文档内 itemId 精确匹配 ${found.length} 个工作项，不会匹配文档外的工作项`);
   const d=found[0];if(!scope.allowed.includes(d.attributes.type))throw Error(`工作项类型 ${d.attributes.type} 不在允许范围，已拦截并忽略`);
+  if(job.checklist_type)requireTaskTemplate(d.attributes.checklistType,job.checklist_type);
   await pool().query("UPDATE opinion_items SET id=$1,title=$2,status=$3,state='已匹配',error=NULL,preview=NULL,baseline=NULL WHERE job=$4 AND item=$5",[d.attributes.id||d.id.split('/').pop(),d.attributes.title||'',d.attributes.status??null,job.id,item.item]);
  }catch(e){await pool().query("UPDATE opinion_items SET id=NULL,state='匹配失败',error=$1,preview=NULL,baseline=NULL,selected=false WHERE job=$2 AND item=$3",[message(e),job.id,item.item]);}}
 }
-function ruleFor(project:string,data:WorkItem,rules:OpinionRule[]){const r=rules.find(r=>r.project===project&&r.type===data.attributes.type);if(!r)throw Error(`未允许项目 ${project} 的类型 ${data.attributes.type}`);if(!r.statuses.includes(data.attributes.status))throw Error(`当前状态 ${data.attributes.status} 不允许；允许状态：${r.statuses.join(", ")}`);return r;}
-function contextFor(data:WorkItem,rule:OpinionRule){
+function ruleFor(data:WorkItem,rules:OpinionRule[]){const r=ruleForType(data.attributes.type,rules);if(!r)throw Error(`工作项类型 ${data.attributes.type} 尚未配置写入规则`);if(!r.statuses.includes(data.attributes.status))throw Error(`当前状态 ${data.attributes.status} 不允许；允许状态：${r.statuses.join(", ")}`);return r;}
+async function contextFor(data:WorkItem,rule:OpinionRule,job:Job,templates:Map<string,Promise<Record<string,string>[]>>){
  const field=rule.assessorField||"countMember",raw=data.relationships?.[field]?.data??data.attributes[field];
  const list=raw==null?[]:Array.isArray(raw)?raw:[raw];const assessors=[...new Set<string>(list.map((v:any)=>typeof v==='string'?v:v.id).filter(Boolean))];
- const type=data.attributes.checklistType;return {assessors,template:rule.checklistTemplates?.[Array.isArray(type)?type[0]:type]||[]};
+ const type=job.checklist_type?requireTaskTemplate(data.attributes.checklistType,job.checklist_type):workItemChecklistType(data.attributes.checklistType);
+ if(!templates.has(type))templates.set(type,globalChecklistTemplate(type,true));
+ return {assessors,template:await templates.get(type)!,enforceTemplate:true};
 }
 const snapshot=(data:WorkItem)=>hash({attributes:data.attributes,relationships:data.relationships});
 async function eachItem(job:Job,mode:"preview"|"import"){
  await requireConnectionVersion(job.connection_version);
  const scope=await opinionDocumentScope(job.project,job.document);requireMappable(scope);
- const members=new Set(scope.items.map(i=>i.id));
  const polarion=await client(),items=(await pool().query("SELECT * FROM opinion_items WHERE job=$1 AND selected ORDER BY item",[job.id])).rows;
+ const templates=new Map<string,Promise<Record<string,string>[]>>();
  for(const item of items){
   if((await pool().query("SELECT cancelled FROM opinion_jobs WHERE id=$1",[job.id])).rows[0].cancelled)break;
   if(mode==='import'&&['成功','无变化'].includes(item.state))continue;
   try{
    await requireActiveKey(job.key_id);if(!item.id)throw Error(item.error||"工作项未匹配");if(mode==='import'&&item.state!=='已预览')throw Error("请先生成有效预览");
-   const rules=await opinionRules(),fields=rules.filter(r=>r.project===job.project).map(r=>r.assessorField||'countMember');
+   const rules=await opinionRules(),fields=rules.map(r=>r.assessorField||'countMember');
    const current=await polarion.get(job.project,item.id,fields);
-   if(!members.has(current.data.id)||current.data.relationships?.module?.data?.id!==job.project+'/'+job.document)throw Error('工作项不再属于所选文档，已拦截');
+   if(current.data.relationships?.module?.data?.id!==job.project+'/'+job.document)throw Error('工作项不再属于所选文档，已拦截');
    await pool().query("UPDATE opinion_items SET status=$1,title=$2 WHERE job=$3 AND item=$4",[current.data.attributes.status??null,current.data.attributes.title||'',job.id,item.item]);
-   const rule=ruleFor(job.project,current.data,rules);
+   const rule=ruleFor(current.data,rules);
    if(String(current.data.attributes[polarion.field]??'').trim()!==item.item)throw Error("itemId 已改变，请重新匹配");
-   if(mode==='import'&&(snapshot(current.data)!==item.baseline||hash(rule)!==item.rule))throw Error("数据或规则在预览后变化，请重新预览");
-   const mapped=mapChanges(current.data.attributes.checklistResultData,await rowsFor(job.id,item.item),rule,contextFor(current.data,rule));
-   if(mode==='preview')await pool().query("UPDATE opinion_items SET state='已预览',error=NULL,baseline=$1,preview=$2,rule=$3 WHERE job=$4 AND item=$5",[snapshot(current.data),JSON.stringify(mapped.diffs),hash(rule),job.id,item.item]);
+   const context=await contextFor(current.data,rule,job,templates),ruleHash=hash({rule,checklistType:job.checklist_type,template:context.template});
+   if(mode==='import'&&(snapshot(current.data)!==item.baseline||ruleHash!==item.rule))throw Error("数据、规则或全局模板在预览后变化，请重新预览");
+   const mapped=mapChanges(current.data.attributes.checklistResultData,await rowsFor(job.id,item.item),rule,context);
+   if(mode==='preview')await pool().query("UPDATE opinion_items SET state='已预览',error=NULL,baseline=$1,preview=$2,rule=$3 WHERE job=$4 AND item=$5",[snapshot(current.data),JSON.stringify(mapped.diffs),ruleHash,job.id,item.item]);
    else if(!mapped.diffs.length)await pool().query("UPDATE opinion_items SET state='无变化',error=NULL WHERE job=$1 AND item=$2",[job.id,item.item]);
    else{
     await pool().query("INSERT INTO opinion_backups(job,item,before_data,after_data) VALUES($1,$2,$3,$4)",[job.id,item.item,JSON.stringify(current.data),JSON.stringify(mapped.value)]);

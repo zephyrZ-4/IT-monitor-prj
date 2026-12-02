@@ -9,6 +9,12 @@ export async function initializeConnectionSettings(db:PoolClient){
   id BIGSERIAL PRIMARY KEY,admin_id BIGINT NOT NULL REFERENCES admins(id),version INTEGER NOT NULL,
   url TEXT NOT NULL,item_id_field TEXT NOT NULL,pat_changed BOOLEAN NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now()
  );
+ ALTER TABLE polarion_connection_settings ADD COLUMN IF NOT EXISTS svn_url TEXT NOT NULL DEFAULT '';
+ ALTER TABLE polarion_connection_settings ADD COLUMN IF NOT EXISTS svn_username TEXT NOT NULL DEFAULT '';
+ ALTER TABLE polarion_connection_settings ADD COLUMN IF NOT EXISTS svn_password_encrypted TEXT NOT NULL DEFAULT '';
+ ALTER TABLE polarion_connection_audit ADD COLUMN IF NOT EXISTS svn_url TEXT NOT NULL DEFAULT '';
+ ALTER TABLE polarion_connection_audit ADD COLUMN IF NOT EXISTS svn_username TEXT NOT NULL DEFAULT '';
+ ALTER TABLE polarion_connection_audit ADD COLUMN IF NOT EXISTS svn_password_changed BOOLEAN NOT NULL DEFAULT false;
  ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS connection_version INTEGER NOT NULL DEFAULT 1;
  ALTER TABLE expert_jobs ADD COLUMN IF NOT EXISTS connection_version INTEGER NOT NULL DEFAULT 1;`);
  if(!(await db.query('SELECT 1 FROM polarion_connection_settings WHERE id=1')).rowCount){

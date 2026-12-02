@@ -2,6 +2,7 @@ import { NextRequest,NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getAdmin,sameOrigin } from "@/lib/auth";
 import { pool,ensureSchema } from "@/lib/db";
+import {globalChecklistTypes,globalChecklistTemplate} from '@/lib/checklist-templates';
 import { KEY_COOKIE,loginOpinionKey,opinionSession,tokenHash } from "@/lib/opinion-keys";
 import { createOpinionJob,deleteOpinionJob,opinionJobItems,opinionRules,ownedJob,saveOpinionRules,selectOpinionItems,startOpinionJob,opinionProjects,opinionDocuments,opinionDocumentScope } from "@/lib/opinions";
 export const runtime="nodejs";
@@ -12,6 +13,11 @@ async function handle(request:NextRequest,context:Context){
  try{
   const {path}=await context.params,method=request.method;
   if(method!=='GET'&&!(await sameOrigin()))return json({error:'请求来源无效'},403);
+  if(path.join('/')==='templates'&&method==='GET'){
+   if(!(await getAdmin())&&!(await opinionSession()))return json({error:'请先验证密钥或登录管理员'},401);
+   const id=request.nextUrl.searchParams.get('id'),refresh=request.nextUrl.searchParams.get('refresh')==='1';
+   return json(id?{id,rows:await globalChecklistTemplate(id,refresh)}:{types:await globalChecklistTypes(refresh)});
+  }
   if(path.join('/')==='rules'){
    if(!(await getAdmin()))return json({error:'需要管理员登录'},401);
    if(method==='GET')return json(await opinionRules());
@@ -24,20 +30,20 @@ async function handle(request:NextRequest,context:Context){
   }
   const session=await opinionSession();if(!session)return json({error:'请先填写已批准的密钥'},401);
   if(path.join('/')==='projects'&&method==='GET')return json(await opinionProjects());
-  if(path.join('/')==='documents'&&method==='GET')return json(await opinionDocuments(request.nextUrl.searchParams.get('project')||''));
+  if(path.join('/')==='documents'&&method==='GET')return json(await opinionDocuments(request.nextUrl.searchParams.get('project')||'',{search:request.nextUrl.searchParams.get('search')||'',offset:Number(request.nextUrl.searchParams.get('offset'))||0,refresh:request.nextUrl.searchParams.get('refresh')==='1'}));
   if(path.join('/')==='document-scope'&&method==='GET'){
-   const {items,...scope}=await opinionDocumentScope(request.nextUrl.searchParams.get('project')||'',request.nextUrl.searchParams.get('document')||'');return json(scope);
+   return json(await opinionDocumentScope(request.nextUrl.searchParams.get('project')||'',request.nextUrl.searchParams.get('document')||''));
   }
   if(path.join('/')==='session'&&method==='GET')return json(session);
   if(path.join('/')==='logout'&&method==='POST'){
    const token=(await cookies()).get(KEY_COOKIE)?.value;if(token)await pool().query('DELETE FROM opinion_sessions WHERE token_hash=$1',[tokenHash(token)]);
    const response=json({ok:true});response.cookies.set(KEY_COOKIE,'',{httpOnly:true,sameSite:'lax',path:'/',maxAge:0});return response;
   }
-  if(path.join('/')==='jobs'&&method==='GET')return json((await pool().query('SELECT id,project,document,document_title,filename,state,error,charged,row_count,created_at FROM opinion_jobs WHERE key_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',[session.id])).rows);
+  if(path.join('/')==='jobs'&&method==='GET')return json((await pool().query('SELECT id,project,document,document_title,checklist_type,checklist_title,filename,state,error,charged,row_count,created_at FROM opinion_jobs WHERE key_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',[session.id])).rows);
   if(path.join('/')==='upload'&&method==='POST'){
    const length=Number(request.headers.get('content-length'));if(length>51*1024*1024)throw Error('文件超过 50MB');
    const form=await request.formData(),file=form.get('file');if(!(file instanceof File)||!file.size||file.size>50*1024*1024)throw Error('请选择不超过 50MB 的 XLSX 文件');
-   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||''),(request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown').slice(0,64)));
+   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||''),(request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown').slice(0,64),String(form.get('checklistType')||'')));
   }
   if(path[0]==='jobs'&&path[1]){
    const id=path[1],action=path[2];const job=await ownedJob(session.id,id);
