@@ -83,9 +83,15 @@ compose(){ "${COMPOSE[@]}" -p "$PROJECT" --project-directory "$DEPLOY_DIR" --env
 cd -- "$DEPLOY_DIR"
 LOCK="$DEPLOY_DIR/.cluster-monitor-upgrade.lock"
 mkdir "$LOCK" 2>/dev/null || die "Another upgrade is running, or its lock remains: $LOCK"
-ACTIVATED=0; BACKUP=''
+ACTIVATED=0; REPLACED=0; BACKUP=''; STAGE='checking the original deployment'; VERIFY_FILE=''
 cleanup(){
  code=$?;trap - EXIT INT TERM
+ if [[ -n $VERIFY_FILE ]]; then docker exec "$DB_ID" rm -f -- "$VERIFY_FILE" >/dev/null 2>&1 || true; fi
+ if [[ $code -ne 0 ]]; then
+  printf 'ERROR: Upgrade stopped during %s (exit %s).\n' "$STAGE" "$code" >&2
+  if [[ -n $BACKUP ]]; then printf 'Backup directory: %s\n' "$BACKUP" >&2; fi
+  if [[ $REPLACED == 0 ]]; then printf 'Web replacement was not started; the original deployment is unchanged.\n' >&2; fi
+ fi
  if [[ $code -ne 0 && $ACTIVATED == 1 ]]; then
   printf 'Upgrade failed; restoring the previous Web image. Backup: %s\n' "$BACKUP" >&2
   bash "$BACKUP/rollback.sh" || printf 'Automatic rollback failed; use the backup and inspect Docker logs.\n' >&2
@@ -100,7 +106,7 @@ compose config --quiet
 [[ $(compose ps -q "$DB_SERVICE") == "$DB_ID" ]] || die 'Compose does not resolve to the ORIGINAL PostgreSQL container; nothing was replaced'
 [[ $(compose ps -q "$WEB_SERVICE") == "$WEB_ID" ]] || die 'Compose does not resolve to the ORIGINAL Web container; nothing was replaced'
 printf 'Original deployment: %s\nCompose project: %s\n' "$DEPLOY_DIR" "$PROJECT"
-sql(){ compose exec -T "$DB_SERVICE" sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"' sh "$1"; }
+sql(){ docker exec "$DB_ID" sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"' sh "$1"; }
 for table in opinion_jobs expert_jobs; do
  if [[ $(sql "SELECT to_regclass('public.$table') IS NOT NULL") == t ]]; then
   [[ $(sql "SELECT count(*) FROM $table WHERE state IN ('解析中','匹配中','预览中','导入中')") == 0 ]] || die 'A batch job is running; wait for it to finish before upgrading'
@@ -181,10 +187,25 @@ lines[start:end]=block
 PY
 chmod --reference="$FILE" "$BACKUP/compose.new"
 chmod --reference=.env "$BACKUP/env.new"
+STAGE='validating the candidate Compose configuration'
 "${COMPOSE[@]}" -p "$PROJECT" --project-directory "$DEPLOY_DIR" --env-file "$BACKUP/env.new" -f "$BACKUP/compose.new" config --quiet
-compose exec -T "$DB_SERVICE" sh -c 'exec pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$BACKUP/database.dump"
-[[ -s $BACKUP/database.dump ]] || die 'Database backup is empty; upgrade stopped before replacing Web'
-compose exec -T "$DB_SERVICE" pg_restore -l < "$BACKUP/database.dump" > /dev/null
+STAGE='creating the PostgreSQL backup'
+printf 'Creating PostgreSQL backup...\n'
+docker exec "$DB_ID" sh -c 'exec pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$BACKUP/database.dump.partial"
+[[ -s $BACKUP/database.dump.partial ]] || die 'Database backup is empty; upgrade stopped before replacing Web'
+mv "$BACKUP/database.dump.partial" "$BACKUP/database.dump"
+STAGE='validating the PostgreSQL backup'
+printf 'Validating PostgreSQL backup...\n'
+# Avoid Compose exec and attached stdin on older Docker engines. Validate the
+# actual host backup through a private, temporary file in the ORIGINAL database.
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-063.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-063\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
+docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
+docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
+VERIFY_FILE=''
+printf 'PostgreSQL backup verified.\n'
+STAGE='recording the original accounts and settings'
 sql "SELECT md5(coalesce(string_agg(id::text||username||password_hash,',' ORDER BY id),'')) FROM admins" > "$BACKUP/admins-before.txt"
 SNAPSHOT="SELECT 'admins='||count(*) FROM admins UNION ALL SELECT 'tickets='||count(*) FROM tickets UNION ALL SELECT 'import_batches='||count(*) FROM import_batches;"
 for table in opinion_jobs expert_jobs opinion_keys; do
@@ -237,15 +258,20 @@ printf 'Previous Web image restored. Database and encryption key retained. Proje
 '''
 (backup/'rollback.sh').write_text(script)
 PY
+STAGE='loading the Web image'
+printf 'Loading Web image %s...\n' "$IMAGE"
 docker load -i "$ARCHIVE"
 [[ $(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]] || die 'The archive does not contain a linux/amd64 image'
 [[ $(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$RELEASE_COMMIT" ]] || die 'Loaded image revision does not match the release'
+STAGE='replacing the Web container'
+REPLACED=1
 ACTIVATED=1
 cp -p "$BACKUP/env.new" "$DEPLOY_DIR/.env.upgrade.$$"
 mv -f "$DEPLOY_DIR/.env.upgrade.$$" .env
 cp -p "$BACKUP/compose.new" "$FILE.upgrade.$$"
 mv -f "$FILE.upgrade.$$" "$FILE"
 compose up -d --no-build "${UP_OPTIONS[@]}" "$WEB_SERVICE"
+STAGE='checking the new Web container'
 READY=0
 deadline=$((SECONDS+HEALTH_TIMEOUT))
 while (( SECONDS < deadline )); do
