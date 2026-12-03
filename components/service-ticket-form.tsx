@@ -4,15 +4,17 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { SearchSelect } from "@/components/search-select";
 import { TicketDescription } from "@/components/ticket-description";
+import { TicketApprovalField } from "@/components/ticket-approval-field";
+import type { PublicApproval } from "@/lib/approval-types";
 import { ticketTypes, ticketSupportsImages, type AccountApplication, type TicketType, type TicketOptions, type TicketDetails } from "@/lib/ticket-types";
 
-export function ServiceTicketForm({ type, options, projects, accounts, initialAccount = "" }: {
-  type: TicketType; options: TicketOptions; projects: string[]; accounts: string[]; initialAccount?: string;
+export function ServiceTicketForm({ type, approval, options, projects, accounts, initialAccount = "" }: {
+  type: TicketType; approval: PublicApproval; options: Pick<TicketOptions, "polarionProjects" | "polarionCategories">; projects: string[]; accounts: string[]; initialAccount?: string;
 }) {
   const [applicantName, setApplicantName] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [website, setWebsite] = useState("");
-  const [details, setDetails] = useState<TicketDetails>({ account: accounts.includes(initialAccount) ? initialAccount : "", approver: options.clusterApprovers[0] ?? "" });
+  const [details, setDetails] = useState<TicketDetails>({ account: accounts.includes(initialAccount) ? initialAccount : "" });
   const [applications, setApplications] = useState<(AccountApplication & { id: number })[]>([{ id: 0, name: "", project: "", actualUser: "" }]);
   const nextId = useRef(1);
   const [images, setImages] = useState<File[]>([]);
@@ -22,14 +24,16 @@ export function ServiceTicketForm({ type, options, projects, accounts, initialAc
   const polarion = type.startsWith("polarion-");
   const accountApplication = type === "cluster-account";
   const withImages = ticketSupportsImages(type);
+  const unavailable = approval.mode !== "none" && !approval.options.length;
   function update(patch: Partial<TicketDetails>) { setDetails(current => ({ ...current, ...patch })); }
   function updateApplication(id: number, patch: Partial<AccountApplication>) {
     setApplications(current => current.map(item => item.id === id ? { ...item, ...patch } : item));
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
+    const approver = new FormData(event.currentTarget as HTMLFormElement).get("approvalCandidate");
     try {
-      const payload = { type, applicantName, employeeId, website, details: accountApplication ? { applications: applications.map(({ name, project, actualUser }) => ({ name, project, actualUser })) } : details };
+      const payload = { type, applicantName, employeeId, website, approval: { mode: approval.mode, value: approver ?? "" }, details: accountApplication ? { applications: applications.map(({ name, project, actualUser }) => ({ name, project, actualUser })) } : details };
       const form = new FormData();
       form.set("payload", JSON.stringify(payload));
       images.forEach(image => form.append("images", image));
@@ -44,21 +48,19 @@ export function ServiceTicketForm({ type, options, projects, accounts, initialAc
   if (trackingCode) return <div className="card"><div className="card-body"><h2>工单提交成功</h2><p>已提交「{ticketTypes[type].label}」。请保存查询编号，之后配合提单人工号查询处理状态。</p>
     <div className="notice"><strong className="tracking-code">{trackingCode}</strong></div><Link className="btn primary" href={"/tickets/lookup?type=" + type}>查询工单</Link></div></div>;
   return <form onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
-    <div className="card"><div className="card-head"><h2>{polarion ? "申请人信息" : "提单人信息"}</h2><span className="muted">无需登录</span></div>
-      <div className="card-body field-grid">
+    <div className="card ticket-applicant-block"><div className="card-head"><h2>{polarion ? "申请人信息" : "提单人信息"}</h2><span className="muted">无需登录</span></div>
+      <div className="card-body ticket-applicant-fields">
         <label className="field"><span>{polarion ? "申请人姓名" : "提单人姓名"} *</span><input className="input" value={applicantName} onChange={event => setApplicantName(event.target.value)} maxLength={60} required/></label>
         <label className="field"><span>工号（用于查询） *</span><input className="input" value={employeeId} onChange={event => setEmployeeId(event.target.value)} maxLength={60} required/></label>
         {polarion && <SearchSelect label="所在项目" value={details.project ?? ""} options={options.polarionProjects} onChange={project => update({ project })}/>}
         {type === "polarion-work" && <SearchSelect label="问题类型" value={details.category ?? ""} options={options.polarionCategories} onChange={category => update({ category })}/>}
         {!polarion && !accountApplication && <SearchSelect label="集群账户名称" value={details.account ?? ""} options={accounts} onChange={account => update({ account })}/>}
-        {type === "cluster-adjustment" && <SearchSelect label="审批人" value={details.approver ?? ""} options={options.clusterApprovers} onChange={approver => update({ approver })}/>}
       </div>
     </div>
+    <TicketApprovalField approval={approval}/>
     {polarion && options.polarionProjects.length === 0 && <div className="notice warning">暂无可选项目，请联系管理员在“工单配置”中添加 Polarion 项目。</div>}
     {type === "polarion-work" && options.polarionCategories.length === 0 && <div className="notice warning">暂无可选问题类型，请联系管理员配置。</div>}
     {type === "polarion-password" && <div className="notice">每单为一个账号申请密码找回，管理员将在 Polarion 中处理。</div>}
-    {type === "cluster-adjustment" && <div className="notice">请在线下联系所选审批人完成审批，管理员根据工单在源系统处理资源调整。</div>}
-    {type === "cluster-adjustment" && !options.clusterApprovers.length && <div className="notice warning">暂无可选审批人，请联系管理员配置。</div>}
     {accountApplication && <div className="card"><div className="card-head"><h2>账号申请事项</h2><span className="muted">每单最多 10 项</span></div><div className="card-body">
       {!projects.length && <div className="notice warning">当前导入数据中没有可选项目，请联系管理员。</div>}
       {applications.map((item, index) => <div className="ticket-item" key={item.id}>
@@ -76,6 +78,6 @@ export function ServiceTicketForm({ type, options, projects, accounts, initialAc
     </div></div>}
     <input hidden tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} aria-hidden="true"/>
     {error && <div className="notice error" role="alert">{error}</div>}
-    <div className="form-actions"><Link className="btn" href="/">取消</Link><button className="btn primary" type="submit" disabled={busy}>{busy ? "提交中…" : "提交工单"}</button></div>
+    <div className="form-actions"><Link className="btn" href="/">取消</Link><button className="btn primary" type="submit" disabled={busy || unavailable}>{busy ? "提交中…" : "提交工单"}</button></div>
   </fieldset></form>;
 }

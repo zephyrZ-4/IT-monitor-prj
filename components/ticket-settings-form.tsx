@@ -6,7 +6,6 @@ import type { TicketOptions } from "@/lib/ticket-types";
 const fields = [
   { key: "polarionProjects", label: "Polarion 项目", name: "项目名称", description: "用于密码找回和工作处理的项目选择。" },
   { key: "polarionCategories", label: "Polarion 工作处理类型", name: "类型名称", description: "用于工作处理的问题类型选择。" },
-  { key: "clusterApprovers", label: "集群资源调整审批人", name: "审批人姓名", description: "审批在线下完成，工单记录申请人所选的审批人。" },
 ] as const;
 
 type Editor = { action: "add" } | { action: "edit" | "delete"; index: number };

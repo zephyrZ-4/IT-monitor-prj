@@ -31,7 +31,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
           <td>{formatDate(row.created_at)}</td><td>{ticketTypeLabel(row.ticket_type)}</td><td>{row.applicant_name}</td><td>{row.employee_id}</td>
           {showItems && <td>{row.ticket_type !== "polarion-user" ? row.item_count : "—"}</td>}
           {showApplicants && <td>{row.applicant_count ?? "—"}</td>}
-          <td><span className={`tag ${row.status === "已驳回" ? "danger" : row.status === "待处理" ? "warning" : ""}`}>{row.status}</span></td>
+          <td><span className={`tag ${["已驳回", "审批驳回"].includes(row.display_status) ? "danger" : ["待处理", "待审批"].includes(row.display_status) ? "warning" : ""}`}>{row.display_status}</span></td>
           <td><Link className="link" href={`/admin/tickets/${row.id}${pageQuery}`}>查看处理</Link></td>
         </tr>)}</tbody>
       </table>{rows.length === 0 && <div className="empty">没有符合当前筛选条件的工单</div>}</div>

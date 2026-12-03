@@ -1,11 +1,11 @@
-import { isTicketType, ticketCategories, ticketStatuses, ticketTypes, type TicketCategory, type TicketType } from "@/lib/ticket-types";
+import { isTicketType, ticketCategories, ticketDisplayStatuses, ticketTypes, type TicketCategory, type TicketType } from "@/lib/ticket-types";
 
 export type TicketListFilter = { category: TicketCategory | ""; type: TicketType | ""; status: string };
 
 export function ticketListFilter(query: { category?: unknown; type?: unknown; status?: unknown }): TicketListFilter {
   const category = typeof query.category === "string" && Object.hasOwn(ticketCategories, query.category) ? query.category as TicketCategory : "";
   const type = isTicketType(query.type) && (!category || ticketTypes[query.type].category === category) ? query.type : "";
-  const status = ticketStatuses.find(value => value === query.status) ?? "";
+  const status = ticketDisplayStatuses.find(value => value === query.status) ?? "";
   return { category: category || (type ? ticketTypes[type].category : ""), type, status };
 }
 

@@ -6,7 +6,10 @@ import { analysisSections, polarionSections, ticketMenuGroups } from "@/lib/navi
 
 export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pendingTickets?: number }) {
   const pathname = usePathname();
-  const currentModule = pathname.startsWith("/polarion") || pathname === "/admin/polarion" ? "polarion" : pathname.startsWith("/tickets/") ? "tickets" : pathname.startsWith("/admin") ? "system" : "cluster";
+  const isApprovalPage = pathname === "/approvals" || pathname.startsWith("/approvals/");
+  const currentModule = pathname.startsWith("/polarion") || pathname === "/admin/polarion" ? "polarion"
+    : pathname.startsWith("/tickets/") ? "tickets"
+    : pathname.startsWith("/admin") || isApprovalPage ? "system" : "cluster";
   const modules = [
     { id: "tickets", label: "工单", groups: ticketMenuGroups, links: [
       { href: "/tickets/lookup", label: "工单查询", icon: "⌕" },
@@ -18,9 +21,11 @@ export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pen
     ] },
     { id: "system", label: "系统管理", groups: [], links: [
       { href: admin ? "/admin" : "/admin/login", label: admin ? "数据导入" : "管理员登录", icon: "⇧" },
+      { href: "/approvals/login", label: "审批人登录", icon: "☑" },
       ...(admin ? [
         { href: "/admin/tickets?status=" + encodeURIComponent("待处理"), label: "待处理工单 " + pendingTickets, icon: "☑" },
         { href: "/admin/ticket-settings", label: "工单配置", icon: "⚙" },
+        { href: "/admin/approvals", label: "审批配置", icon: "☑" },
         { href: "/admin/settings", label: "设置", icon: "⚙" },
       ] : []),
     ] },
@@ -41,9 +46,14 @@ export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pen
             </Link>)}
           </nav>
         </details>)}
-        {links.map(({ href, label: text, icon }) => <Link key={href} href={href} className="side-link" aria-current={pathname === href.split("?")[0] || (href.startsWith("/admin/tickets?") && pathname.startsWith("/admin/tickets/")) ? "page" : undefined}>
-          <span aria-hidden="true">{icon}</span>{text}
-        </Link>)}
+        {links.map(({ href, label: text, icon }) => {
+          const active = pathname === href.split("?")[0]
+            || (href.startsWith("/admin/tickets?") && pathname.startsWith("/admin/tickets/"))
+            || (href === "/approvals/login" && isApprovalPage);
+          return <Link key={href} href={href} className="side-link" aria-current={active ? "page" : undefined}>
+            <span aria-hidden="true">{icon}</span>{text}
+          </Link>;
+        })}
       </nav>
     </details>)}
   </div>;

@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { formatDate } from "@/lib/format";
+import { approvalBlocksProcessing, approvalStates, type ApprovalState } from "@/lib/approval-types";
 import { isTicketType, ticketTypes, ticketCategoryEntries, ticketTypesForCategory, ticketTypeLabel, type TicketType, type TicketCategory } from "@/lib/ticket-types";
 
-type TicketResult = { ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; access_key?: string; remaining?: number; total_uses?: number; key_expires_at?: string; key_state?: string };
+type TicketResult = { ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; approval_state: ApprovalState; approval_note: string; approval_decided_at?: string; access_key?: string; remaining?: number; total_uses?: number; key_expires_at?: string; key_state?: string };
 type SummaryRow = { created_at: string; ticket_type: TicketType; status: string };
 type SubmittedQuery = { type: TicketType; trackingCode: string; employeeId: string };
 
@@ -106,7 +107,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <tbody>{rows.map((row, index) => <tr key={`${row.created_at}-${index}`}>
           <td>{formatDate(row.created_at)}</td>
           <td>{ticketTypeLabel(row.ticket_type)}</td>
-          <td><span className={`tag ${row.status === "已驳回" ? "danger" : row.status === "待处理" ? "warning" : ""}`}>{row.status}</span></td>
+          <td><span className={`tag ${["已驳回", "审批驳回"].includes(row.status) ? "danger" : ["待处理", "待审批"].includes(row.status) ? "warning" : ""}`}>{row.status}</span></td>
         </tr>)}</tbody>
       </table>{rows.length === 0 && <div className="empty">未找到符合条件的工单</div>}</div>
       {(rows.length > 0 || page > 1) && <nav className="table-pagination" aria-label="工单摘要分页">
@@ -121,8 +122,12 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
       <div className="card-head"><h2>处理结果 · {ticketTypeLabel(result.ticket_type)}</h2><span className="tag">{result.status}</span></div>
       <div className="card-body"><dl className="detail-list">
         <div><dt>提交时间</dt><dd>{formatDate(result.created_at)}</dd></div>
-        <div><dt>最近处理时间</dt><dd>{formatDate(result.updated_at)}</dd></div>
-        <div><dt>管理员备注</dt><dd>{result.admin_note || "暂无"}</dd></div>
+        <div><dt>处理进度</dt><dd>{approvalBlocksProcessing(result.approval_state) ? "尚未进入处理" : result.status}</dd></div>
+        {!approvalBlocksProcessing(result.approval_state) && <><div><dt>最近更新时间</dt><dd>{formatDate(result.updated_at)}</dd></div>
+        <div><dt>管理员备注</dt><dd>{result.admin_note || "暂无"}</dd></div></>}
+        {result.approval_state !== "none" && <div><dt>审批结果</dt><dd>{approvalStates[result.approval_state]}</dd></div>}
+        {result.approval_decided_at && <div><dt>审批时间</dt><dd>{formatDate(result.approval_decided_at)}</dd></div>}
+        {result.approval_note && <div><dt>审批意见</dt><dd className="ticket-description-text">{result.approval_note}</dd></div>}
         {result.access_key&&<><div><dt>意见填写密钥</dt><dd><strong style={{letterSpacing:3}}>{result.access_key}</strong></dd></div><div><dt>密钥状态</dt><dd>{result.key_state}</dd></div><div><dt>到期时间（北京）</dt><dd>{result.key_expires_at?formatDate(result.key_expires_at):"未记录"}</dd></div><div><dt>剩余次数</dt><dd>{result.remaining} / {result.total_uses}</dd></div></>}
       </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。Excel 解析成功后扣一次，解析失败不扣次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
     </div>}
