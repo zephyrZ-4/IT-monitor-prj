@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validateTicket } from "../lib/tickets";
+import { parseTicketLookup, validateTicket } from "../lib/tickets";
 import { readTicketImages } from "../lib/ticket-images";
 import { validateTicketOptions } from "../lib/ticket-settings";
 import { exportDefinition } from "../lib/export-schema";
@@ -86,6 +86,27 @@ test("图片按内容识别，限制数量大小并拒绝伪装图片", async ()
   await assert.rejects(readTicketImages([png, png, png, png]), /3 张/);
   await assert.rejects(readTicketImages([new File(["<svg/>"], "image.png", { type: "image/png" })]), /图片格式/);
   await assert.rejects(readTicketImages([new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png")]), /5 MB/);
+});
+
+test("工号查询在编号留空时列出摘要，有编号时仍精确查询", () => {
+  const employeeId = "00042";
+  assert.deepEqual(parseTicketLookup({ employeeId: " 00042 ", type: "opinion-access" }), { mode: "list", employeeId, type: "opinion-access", page: 1 });
+  assert.deepEqual(parseTicketLookup({ employeeId, type: "polarion-user", trackingCode: "" }), { mode: "list", employeeId, type: "polarion-user", page: 1 });
+  assert.deepEqual(parseTicketLookup({ employeeId, type: "cluster-resource", trackingCode: "   ", page: 2 }), { mode: "list", employeeId, type: "cluster-resource", page: 2 });
+  assert.deepEqual(parseTicketLookup({ employeeId, type: "polarion-user", trackingCode: " abc " }), { mode: "ticket", employeeId, type: "polarion-user", trackingCode: "abc" });
+  assert.equal(parseTicketLookup({ employeeId, trackingCode: "abc", page: 0 }).mode, "ticket");
+  assert.throws(() => parseTicketLookup({ employeeId: "   ", type: "opinion-access" }), /工号必填/);
+  assert.throws(() => parseTicketLookup({ employeeId: 42, type: "opinion-access" }), /工号必填/);
+  assert.throws(() => parseTicketLookup({ type: "opinion-access" }), /工号必填/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "missing" }), /工单类型/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", trackingCode: 100 }), /查询编号/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", trackingCode: null }), /查询编号/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", page: 0 }), /页码无效/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", page: "1" }), /页码无效/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", page: 1.5 }), /页码无效/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", page: Number.MAX_SAFE_INTEGER }), /页码无效/);
+  assert.throws(() => parseTicketLookup({ employeeId: "1".repeat(61), type: "opinion-access" }), /工号/);
+  assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", trackingCode: "a".repeat(101) }), /查询编号/);
 });
 
 test("各工单的导出工作表匹配实际内容", () => {

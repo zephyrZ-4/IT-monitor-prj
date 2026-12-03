@@ -9,6 +9,9 @@ dist/
 *.tar.gz
 example_datas/~$*
 
+# 本地计划，不提交
+plan/
+
 # release 发版打包产物（压缩包、校验和、镜像与解压目录；文本模板除外）
 release/**/*.zip
 release/**/*.sha256

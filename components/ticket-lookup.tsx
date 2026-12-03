@@ -4,25 +4,83 @@ import { useState } from "react";
 import { formatDate } from "@/lib/format";
 import { isTicketType, ticketTypes, ticketCategoryEntries, ticketTypesForCategory, ticketTypeLabel, type TicketType, type TicketCategory } from "@/lib/ticket-types";
 
+type TicketResult = { ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; access_key?: string; remaining?: number; total_uses?: number; key_expires_at?: string; key_state?: string };
+type SummaryRow = { created_at: string; ticket_type: TicketType; status: string };
+type SubmittedQuery = { type: TicketType; trackingCode: string; employeeId: string };
+
 export function TicketLookup({ initialType }: { initialType: TicketType }) {
   const [type, setType] = useState<TicketType>(initialType);
   const category = ticketTypes[type].category;
   const availableTypes = ticketTypesForCategory(category);
   const [trackingCode, setTrackingCode] = useState("");
   const [employeeId, setEmployeeId] = useState("");
-  const [result, setResult] = useState<{ ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; access_key?: string; remaining?:number; total_uses?:number;key_expires_at?:string;key_state?:string } | null>(null);
+  const [result, setResult] = useState<TicketResult | null>(null);
+  const [rows, setRows] = useState<SummaryRow[] | null>(null);
+  const [page, setPage] = useState(1);
+  const [hasNext, setHasNext] = useState(false);
+  const [submitted, setSubmitted] = useState<SubmittedQuery | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function search(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setResult(null);
+
+  function clearResults() {
+    setResult(null);
+    setRows(null);
+    setPage(1);
+    setHasNext(false);
+    setSubmitted(null);
+    setError("");
+  }
+
+  async function load(query: SubmittedQuery, nextPage: number, fresh: boolean) {
+    const employee = query.employeeId.trim();
+    setBusy(true);
+    setError("");
+    if (fresh) clearResults();
+    if (!employee) {
+      setError("工号必填");
+      setBusy(false);
+      return;
+    }
     try {
-      const response = await fetch("/api/tickets/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, trackingCode, employeeId }) });
+      const code = query.trackingCode.trim();
+      const payload = code
+        ? { type: query.type, trackingCode: code, employeeId: employee }
+        : { type: query.type, employeeId: employee, page: nextPage };
+      const response = await fetch("/api/tickets/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "查询失败");
-      setResult(body);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "查询失败"); }
-    finally { setBusy(false); }
+      if (code) {
+        setRows(null);
+        setHasNext(false);
+        setResult(body);
+      } else {
+        setResult(null);
+        setRows(Array.isArray(body.rows) ? body.rows : []);
+        setPage(typeof body.page === "number" ? body.page : nextPage);
+        setHasNext(body.hasNext === true);
+      }
+      setSubmitted({ type: query.type, trackingCode: code, employeeId: employee });
+    } catch (cause) {
+      if (fresh) {
+        setResult(null);
+        setRows(null);
+      }
+      setError(cause instanceof Error ? cause.message : "查询失败");
+    } finally {
+      setBusy(false);
+    }
   }
+
+  function search(event: React.FormEvent) {
+    event.preventDefault();
+    void load({ type, trackingCode, employeeId }, 1, true);
+  }
+
+  function turn(nextPage: number) {
+    if (!submitted || busy || nextPage < 1) return;
+    void load(submitted, nextPage, false);
+  }
+
   return <>
     <div className="card">
       <div className="card-head"><h2>查询工单</h2></div>
@@ -30,17 +88,35 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <label className="field"><span>工单大类</span><select className="select" name="category" value={category} disabled={busy} onChange={event => {
           const nextCategory = event.target.value as TicketCategory;
           setType(ticketTypesForCategory(nextCategory)[0][0]);
-          setResult(null); setError("");
+          clearResults();
         }}>{ticketCategoryEntries.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
         <label className="field"><span>工单类型</span><select className="select" name="type" value={type} disabled={busy} onChange={event => {
-          if (isTicketType(event.target.value)) { setType(event.target.value); setResult(null); setError(""); }
+          if (isTicketType(event.target.value)) { setType(event.target.value); clearResults(); }
         }}>{availableTypes.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
-        <label className="field"><span>查询编号</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); setResult(null); setError(""); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy} required/></label>
-        <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); setResult(null); setError(""); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
+        <label className="field"><span>查询编号（选填）</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); clearResults(); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy}/></label>
+        <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); clearResults(); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
         <button className="btn primary" disabled={busy}>{busy ? "查询中…" : "查询"}</button>
       </form>{type === "polarion-user" && <p className="muted">多人申请请使用第一位申请人的工号查询。</p>}</div>
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
+    {rows && <div className="card">
+      <div className="card-head"><h2>近期工单</h2></div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>提交时间</th><th>工单类型</th><th>处理状态</th></tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={`${row.created_at}-${index}`}>
+          <td>{formatDate(row.created_at)}</td>
+          <td>{ticketTypeLabel(row.ticket_type)}</td>
+          <td><span className={`tag ${row.status === "已驳回" ? "danger" : row.status === "待处理" ? "warning" : ""}`}>{row.status}</span></td>
+        </tr>)}</tbody>
+      </table>{rows.length === 0 && <div className="empty">未找到符合条件的工单</div>}</div>
+      {(rows.length > 0 || page > 1) && <nav className="table-pagination" aria-label="工单摘要分页">
+        <span className="muted">第 {page} 页</span>
+        <div className="toolbar">
+          <button className="btn" type="button" disabled={busy || page <= 1} onClick={() => turn(page - 1)}>上一页</button>
+          <button className="btn" type="button" disabled={busy || !hasNext} onClick={() => turn(page + 1)}>下一页</button>
+        </div>
+      </nav>}
+    </div>}
     {result && <div className="card">
       <div className="card-head"><h2>处理结果 · {ticketTypeLabel(result.ticket_type)}</h2><span className="tag">{result.status}</span></div>
       <div className="card-body"><dl className="detail-list">
