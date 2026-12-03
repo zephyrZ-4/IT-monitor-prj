@@ -25,4 +25,6 @@ sed "s/RELEASE_COMMIT=__RELEASE_COMMIT__/RELEASE_COMMIT=$REVISION/" release/upgr
 
 更新脚本会先校验包，再识别原容器、备份并验证数据库、保留配置加密密钥、导入镜像、仅替换 Web。启动失败自动使用备份目录的 `rollback.sh` 恢复旧 Web；数据库不自动回写。
 
+数据库查询、备份和验证使用已确认的原数据库容器 ID，通过 `docker exec` 执行。备份验证以 `docker cp` 传入私有临时文件，再运行 `pg_restore -l 文件路径`，避免旧 Docker 环境下 Compose exec 的标准输入连接重置。验证不恢复或改写数据库；临时文件在成功或失败时清理。失败日志包含阶段和备份目录；未校验的部分备份以 `.partial` 后缀保留，校验失败不会进入 Web 替换。
+
 发布前需在隔离项目验证：项目名与目录名不一致、从包目录传参执行、已保存 PAT 保留、无加密密钥、常规/列表 environment、自定义服务名、数据库停止时拒绝更新、手动回退与健康失败自动回退。不得使用正式数据演练。
