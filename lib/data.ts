@@ -3,6 +3,8 @@ import type { ActivityBatch, ActivitySnapshot } from "@/lib/activity";
 import type { VolumeMode } from "@/lib/analytics";
 import { isTicketId, ticketTypesForCategory, type TicketType, type TicketDetails } from "@/lib/ticket-types";
 import type { TicketListFilter } from "@/lib/ticket-list";
+import type { ApprovalState } from "@/lib/approval-types";
+import { ticketDisplayStatus } from "@/lib/approval-schema";
 
 export interface Batch {
   id: string;
@@ -155,7 +157,7 @@ export async function recentBatches(): Promise<Batch[]> {
 
 export async function ticketCounts(): Promise<{ pending: number; total: number }> {
   await ensureSchema();
-  const result = await pool().query("SELECT count(*)::int AS total, count(*) FILTER (WHERE status='待处理')::int AS pending FROM tickets");
+  const result = await pool().query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE ${ticketDisplayStatus}='待处理')::int AS pending FROM tickets t`);
   return result.rows[0];
 }
 
@@ -172,6 +174,11 @@ type TicketRecord = {
   admin_note: string;
   created_at: Date;
   details: TicketDetails;
+  approval_state: ApprovalState;
+  approval_approver_id: string | null;
+  approval_name: string;
+  approval_note: string;
+  approval_decided_at: Date | null;
 };
 
 type TicketItemRecord = {
@@ -192,7 +199,7 @@ const itemCount = `CASE WHEN t.ticket_type='cluster-account' THEN jsonb_array_le
   WHEN t.ticket_type IN ('cluster-resource','cluster-user-change') THEN count(i.id)::int
   WHEN t.ticket_type='polarion-user' THEN 0 ELSE 1 END AS item_count`;
 
-const ticketListWhere = "($1='' OR t.status=$1) AND ($2::text[] IS NULL OR t.ticket_type=ANY($2::text[]))";
+const ticketListWhere = `($1='' OR ${ticketDisplayStatus}=$1) AND ($2::text[] IS NULL OR t.ticket_type=ANY($2::text[]))`;
 
 function ticketListValues({ status, type, category }: TicketListFilter) {
   const types = type ? [type] : category ? ticketTypesForCategory(category).map(([key]) => key) : null;
@@ -207,8 +214,8 @@ export async function tickets(filter: TicketListFilter, requestedPage = 1) {
   const total = count.rows[0].total;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, pages);
-  const result = await pool().query<TicketRecord & { item_count: number; applicant_count: number | null }>(
-    `SELECT t.*,${itemCount},${applicantCount}
+  const result = await pool().query<TicketRecord & { item_count: number; applicant_count: number | null; display_status: string }>(
+    `SELECT t.*,${ticketDisplayStatus} AS display_status,${itemCount},${applicantCount}
      FROM tickets t LEFT JOIN ticket_items i ON i.ticket_id=t.id
      WHERE ${ticketListWhere}
      GROUP BY t.id ORDER BY t.created_at DESC,t.id LIMIT $3 OFFSET $4`,
@@ -221,7 +228,7 @@ export async function ticketExportRecords(filter: TicketListFilter, sheets: { it
   await ensureSchema();
   const values = [...ticketListValues(filter)];
   const rows = await pool().query<Omit<TicketRecord, "id"> & { item_count: number; applicant_count: number | null; image_names: string | null }>(
-    `SELECT t.tracking_code,t.ticket_type,t.created_at,t.applicant_name,t.employee_id,t.status,t.admin_note,t.details,${itemCount},${applicantCount},
+    `SELECT t.tracking_code,t.ticket_type,t.created_at,t.applicant_name,t.employee_id,${ticketDisplayStatus} AS status,t.admin_note,t.details,${itemCount},${applicantCount},
       (SELECT string_agg(filename,', ' ORDER BY position) FROM ticket_images WHERE ticket_id=t.id) AS image_names
      FROM tickets t LEFT JOIN ticket_items i ON i.ticket_id=t.id
      WHERE ${ticketListWhere} GROUP BY t.id ORDER BY t.created_at DESC,t.id`,
@@ -253,10 +260,14 @@ export async function ticketExportRecords(filter: TicketListFilter, sheets: { it
   return { rows: rows.rows, items: itemRows, applicants };
 }
 
-export async function ticketDetail(id: string) {
+export async function ticketDetail(id: string, approverId?: string) {
   if (!isTicketId(id)) return null;
   await ensureSchema();
-  const ticket = await pool().query<TicketRecord>("SELECT t.*, k.code AS access_key,k.total_uses,k.used_uses FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id WHERE t.id=$1", [id]);
+  const ticket = approverId
+    ? await pool().query<TicketRecord>(`SELECT t.id,t.ticket_type,t.applicant_name,t.employee_id,t.created_at,t.details,t.status,
+        t.approval_state,t.approval_name,t.approval_note,t.approval_decided_at
+        FROM tickets t WHERE t.id=$1 AND t.approval_approver_id=$2`, [id, approverId])
+    : await pool().query<TicketRecord>("SELECT t.*, k.code AS access_key,k.total_uses,k.used_uses FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id WHERE t.id=$1", [id]);
   if (!ticket.rowCount) return null;
   const record = ticket.rows[0];
   const images = (await pool().query<{ id: string; filename: string; position: number }>("SELECT id,filename,position FROM ticket_images WHERE ticket_id=$1 ORDER BY position", [id])).rows;

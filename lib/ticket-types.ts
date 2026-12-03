@@ -31,6 +31,7 @@ export function ticketSupportsImages(type: TicketType): boolean {
   return type === "polarion-work" || type === "cluster-adjustment" || type === "cluster-problem";
 }
 export const ticketStatuses = ["待处理", "处理中", "已处理", "已驳回"] as const;
+export const ticketDisplayStatuses = [...ticketStatuses, "待审批", "审批驳回"] as const;
 export const ticketTypeEntries = Object.entries(ticketTypes) as [TicketType, typeof ticketTypes[TicketType]][];
 export const ticketCategoryEntries = Object.entries(ticketCategories) as [TicketCategory, typeof ticketCategories[TicketCategory]][];
 

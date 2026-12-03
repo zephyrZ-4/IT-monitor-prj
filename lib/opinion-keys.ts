@@ -2,6 +2,7 @@ import { randomInt, randomUUID, randomBytes, createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { ensureSchema, pool } from "./db";
 import type { PoolClient } from "pg";
+import { approvalBlocksProcessing } from "./approval-types";
 
 export const KEY_COOKIE = "opinion_key_session";
 const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -17,6 +18,7 @@ export async function decideTicket(id:string,status:string,note:string,adminId:s
  try{
   await db.query("BEGIN");const ticket=await db.query("SELECT * FROM tickets WHERE id=$1 FOR UPDATE",[id]);
   if(!ticket.rowCount)throw Error("工单不存在");
+  if(approvalBlocksProcessing(ticket.rows[0].approval_state))throw Error("此工单尚未通过在线审批，无法处理");
   const beforeKey=(await db.query('SELECT total_uses FROM opinion_keys WHERE ticket_id=$1',[id])).rows[0];
   if(ticket.rows[0].ticket_type==="opinion-access"&&status==="已处理"){
    const total=validateUses(uses);
