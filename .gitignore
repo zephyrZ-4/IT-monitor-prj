@@ -17,3 +17,6 @@ release/**/*.zip
 release/**/*.sha256
 release/**/cluster-monitor-*-linux-amd64/
 release/**/cluster-monitor-offline-*/
+
+
+compose.yaml
