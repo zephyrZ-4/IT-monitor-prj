@@ -5,6 +5,8 @@ import { defaultTicketType, isTicketType, MAX_POLARION_APPLICANTS, MAX_TICKET_IM
 import type { TicketImage } from "@/lib/ticket-images";
 import { recordAssignment, submissionApproval, validateApprovalSelection, type ApprovalSelection } from "@/lib/ticket-approvals";
 import { ticketDisplayStatus } from "@/lib/approval-schema";
+import { checkSubmitter } from "@/lib/submitter-rules";
+import { enqueueTicketMail } from "@/lib/mail-queue";
 
 export const TICKET_FIELDS = ["所属部门", "状态", "实际使用人", "限额"] as const;
 export type TicketField = (typeof TICKET_FIELDS)[number];
@@ -126,6 +128,11 @@ export async function createTicket(input: TicketInput, ip: string, images: Ticke
   const client = await pool().connect();
   try {
     await client.query("BEGIN");
+    await checkSubmitter(client, input.type, input.employeeId, input.applicantName);
+    if (input.type === "cluster-resource") {
+      const replacements = new Set(input.items.map(item => item.field === "限额" ? "cluster-adjustment" : "cluster-user-change"));
+      for (const type of [...replacements].sort()) await checkSubmitter(client, type, input.employeeId, input.applicantName);
+    }
     if (ip !== "unknown") {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ip]);
       const recent = await client.query("SELECT count(*)::int AS n FROM tickets WHERE submitted_ip=$1 AND created_at>now()-interval '10 minutes'", [ip]);
@@ -176,6 +183,7 @@ export async function createTicket(input: TicketInput, ip: string, images: Ticke
         randomUUID(), id, index + 1, image.filename, image.contentType, image.bytes,
       ]);
     }
+    await enqueueTicketMail(client, id, approval.state === "pending" ? "approval" : "processing");
     await client.query("COMMIT");
     return { id, trackingCode };
   } catch (error) {

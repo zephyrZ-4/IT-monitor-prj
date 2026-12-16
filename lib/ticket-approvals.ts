@@ -4,6 +4,7 @@ import { approverSession } from "@/lib/approver-auth";
 import { isApprovalMode, isApproverId, type ApprovalEvent, type ApprovalMode, type ApprovalState, type PublicApproval } from "@/lib/approval-types";
 import { ensureSchema, pool } from "@/lib/db";
 import type { TicketType } from "@/lib/ticket-types";
+import { enqueueTicketMail, invalidateApprovalMail } from "@/lib/mail-queue";
 
 export type ApprovalSelection = { mode: ApprovalMode; value: string };
 
@@ -69,6 +70,8 @@ export async function decideApproval(ticketId: string, token: string | undefined
     const { action, note } = decision;
     await db.query("UPDATE tickets SET approval_state=$1,approval_note=$2,approval_decided_at=now(),updated_at=now() WHERE id=$3", [action, note, ticketId]);
     await addEvent(db, { ticketId, action, approverId: approver.id, name: record.approval_name, actor: approver.name, note });
+    await invalidateApprovalMail(db, ticketId);
+    if (action === "approved") await enqueueTicketMail(db, ticketId, "processing");
     await db.query("COMMIT");
     return "ok";
   } catch (error) {
@@ -92,6 +95,8 @@ export async function reassignApproval(ticketId: string, approverId: unknown, ad
       WHERE id=$3 AND approval_state='pending' AND approval_approver_id<>$1`, [approverId, approver.name, ticketId]);
     if (!updated.rowCount) throw new Error("该工单不再待审批，或已分配给此审批人");
     await addEvent(db, { ticketId, action: "reassigned", approverId, name: approver.name, adminId: admin.id, actor: admin.username });
+    await invalidateApprovalMail(db, ticketId);
+    await enqueueTicketMail(db, ticketId, "approval");
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");
