@@ -7,6 +7,7 @@ node_modules
 backups
 *.dump
 example_datas
+参考资料
 release
 *.log
 *.tsbuildinfo

@@ -84,6 +84,12 @@
 .ticket-approval-message p + p { margin-top:4px; font-weight:600; }
 .ticket-approval-choice { flex:0 1 270px; min-width:0; gap:4px; font-weight:600; }
 .ticket-approval-choice .select { width:100%; font-weight:400; }
+.ticket-mail-nav { margin-bottom:16px; }
+.ticket-mail-section { margin-top:16px; padding-top:16px; border-top:1px solid #e7ebf0; }
+.ticket-mail-checks { gap:8px 12px; }
+.ticket-mail-checks label { display:flex; align-items:start; gap:6px; font-size:13px; }
+.ticket-mail-checks small { color:#657486; }
+.ticket-mail-result { max-width:320px; white-space:normal; overflow-wrap:anywhere; }
 .export-sheets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0; }
 .export-section { margin:12px 0; padding:12px; border:1px solid #e2e8ef; min-width:0; }
 .export-sheets .export-section { margin:0; }

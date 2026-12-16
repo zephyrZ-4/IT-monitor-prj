@@ -26,6 +26,8 @@ export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pen
         { href: "/admin/tickets?status=" + encodeURIComponent("待处理"), label: "待处理工单 " + pendingTickets, icon: "☑" },
         { href: "/admin/ticket-settings", label: "工单配置", icon: "⚙" },
         { href: "/admin/approvals", label: "审批配置", icon: "☑" },
+        { href: "/admin/submitter-rules", label: "提单人限制", icon: "♙" },
+        { href: "/admin/mail", label: "邮件通知", icon: "✉" },
         { href: "/admin/settings", label: "设置", icon: "⚙" },
       ] : []),
     ] },
