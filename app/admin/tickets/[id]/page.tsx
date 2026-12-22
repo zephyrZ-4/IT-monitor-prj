@@ -50,7 +50,7 @@ export default async function TicketPage({ params, searchParams }: {
     </div>}
     <div className="card"><div className="card-head"><h2>处理结果</h2></div><div className="card-body">{blocked
       ? <div className="notice">{approval === "pending" ? "在线审批通过后可处理。" : "该工单已被审批人驳回，处理流程已结束。"}</div>
-      : <><div className="notice warning">{opinion ? "选择批准并设置次数后发放密钥。Excel 解析成功才扣次，预览和导入不重复扣次。" : cluster ? "此处记录处理情况。用户或存储数据将在下一次导入后更新。" : "请在 Polarion 中完成处理，再在这里记录结果。"}</div>
+      : <><div className="notice warning">{opinion ? "选择批准并设置次数后发放密钥。每个任务首次写入并核验成功扣一次。" : cluster ? "此处记录处理情况。用户或存储数据将在下一次导入后更新。" : "请在 Polarion 中完成处理，再在这里记录结果。"}</div>
         {opinion && ticket.access_key && <p>密钥：<strong>{ticket.access_key}</strong> · 已使用 {ticket.used_uses} / {ticket.total_uses} 次</p>}
         <TicketDecision id={id} initialStatus={ticket.status} initialNote={ticket.admin_note} opinion={opinion} initialUses={ticket.total_uses ?? 1}/></>}</div></div>
   </Shell>;

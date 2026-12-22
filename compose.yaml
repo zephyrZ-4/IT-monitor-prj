@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: cluster-monitor:0.6.3
+    image: cluster-monitor:0.6.4
     build: .
     restart: unless-stopped
     depends_on:
@@ -36,6 +36,9 @@ services:
       POLARION_TOKEN: ${POLARION_TOKEN:-}
       ITEM_ID_FIELD: ${ITEM_ID_FIELD:-itemId}
       POLARION_SETTINGS_KEY: ${POLARION_SETTINGS_KEY:-}
+      EXPERT_DEMO_MODE: ${EXPERT_DEMO_MODE:-false}
+      LSKY_BASE_URL: ${LSKY_BASE_URL:-}
+      LSKY_API_TOKEN: ${LSKY_API_TOKEN:-}
     ports:
       - "${WEB_PORT:-3000}:3000"
 volumes:

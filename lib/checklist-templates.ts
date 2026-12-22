@@ -15,10 +15,10 @@ export async function globalChecklistTypes(refresh=false){
   });
  },refresh);
 }
-export async function globalChecklistTemplate(id:string,refresh=false){
+export async function globalChecklistTemplate(id:string,refresh=false,catalogue?:ReadonlyArray<{id:string}>){
  templateId(id);const settings=await connectionSettings();
  return cachedRead(cacheKey(settings.effectiveSvnUrl,String(settings.version),'','checklist-template',id),30000,async()=>{
-  if(!(await globalChecklistTypes(refresh)).some(t=>t.id===id))throw Error(`全局 checklistType 中没有检查单类型 ${id}`);
+  if(!(catalogue??await globalChecklistTypes(refresh)).some(t=>t.id===id))throw Error(`全局 checklistType 中没有检查单类型 ${id}`);
   return (await svnClient()).template(id);
  },refresh);
 }

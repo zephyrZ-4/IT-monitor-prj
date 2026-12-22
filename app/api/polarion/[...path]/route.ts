@@ -39,16 +39,21 @@ async function handle(request:NextRequest,context:Context){
    const token=(await cookies()).get(KEY_COOKIE)?.value;if(token)await pool().query('DELETE FROM opinion_sessions WHERE token_hash=$1',[tokenHash(token)]);
    const response=json({ok:true});response.cookies.set(KEY_COOKIE,'',{httpOnly:true,sameSite:'lax',path:'/',maxAge:0});return response;
   }
-  if(path.join('/')==='jobs'&&method==='GET')return json((await pool().query('SELECT id,project,document,document_title,checklist_type,checklist_title,filename,state,error,charged,row_count,created_at FROM opinion_jobs WHERE key_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',[session.id])).rows);
+  if(path.join('/')==='jobs'&&method==='GET'&&request.nextUrl.searchParams.has('requestId')){
+   const requestId=request.nextUrl.searchParams.get('requestId');
+   const result=await pool().query('SELECT id FROM opinion_jobs WHERE key_id=$1 AND request_id::text=$2 AND deleted_at IS NULL',[session.id,requestId]);
+   return json(result.rows[0]||null);
+  }
+  if(path.join('/')==='jobs'&&method==='GET')return json((await pool().query('SELECT id,request_id,project,document,document_title,checklist_type,checklist_title,filename,state,error,charged,row_count,created_at FROM opinion_jobs WHERE key_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100',[session.id])).rows);
   if(path.join('/')==='upload'&&method==='POST'){
    const length=Number(request.headers.get('content-length'));if(length>51*1024*1024)throw Error('文件超过 50MB');
    const form=await request.formData(),file=form.get('file');if(!(file instanceof File)||!file.size||file.size>50*1024*1024)throw Error('请选择不超过 50MB 的 XLSX 文件');
-   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||''),(request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown').slice(0,64),String(form.get('checklistType')||'')));
+   return json(await createOpinionJob(session.id,String(form.get('project')||'').trim(),file.name,Buffer.from(await file.arrayBuffer()),String(form.get('requestId')||''),String(form.get('document')||''),(request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown').slice(0,64),form.get('templateMode')==='auto'?null:String(form.get('checklistType')||'')));
   }
   if(path[0]==='jobs'&&path[1]){
    const id=path[1],action=path[2];const job=await ownedJob(session.id,id);
    if(!action&&method==='DELETE'){await deleteOpinionJob(session.id,id);return json({ok:true});}
-   if(action==='items'&&method==='GET'){const page=Math.max(0,Math.min(10000,Math.floor(Number(request.nextUrl.searchParams.get('page'))||0)));return json(await opinionJobItems(session.id,id,page));}
+   if(action==='items'&&method==='GET'){const page=Math.max(0,Math.min(10000,Math.floor(Number(request.nextUrl.searchParams.get('page'))||0)));return json(await opinionJobItems(session.id,id,page,request.nextUrl.searchParams.get("match")==="failed",request.nextUrl.searchParams.get("type")||""));}
    if(action==='select'&&method==='POST'){await selectOpinionItems(session.id,id,await request.json());return json({ok:true});}
    if(['preview','import','match'].includes(action)&&method==='POST'){await startOpinionJob(session.id,id,action as 'preview'|'import'|'match');return json({ok:true});}
    if(action==='cancel'&&method==='POST'){if(!['预览中','导入中'].includes(job.state))throw Error('仅可暂停预览或导入');await pool().query('UPDATE opinion_jobs SET cancelled=true WHERE id=$1',[id]);return json({ok:true});}

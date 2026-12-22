@@ -21,3 +21,5 @@ release/**/cluster-monitor-offline-*/
 
 compose.yaml
 参考资料/
+var/tasks/
+__pycache__/

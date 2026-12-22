@@ -14,8 +14,11 @@ RUN npm run build
 FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-RUN apk add --no-cache python3 py3-requests && addgroup -S app && adduser -S app -G app
+RUN apk add --no-cache python3 py3-requests py3-pip py3-lxml && addgroup -S app && adduser -S app -G app
 COPY --from=builder --chown=app:app /app/.next/standalone ./
+COPY requirements.txt ./
+RUN python3 -m venv --system-site-packages /opt/converter && /opt/converter/bin/pip install --no-cache-dir -r requirements.txt
+ENV PYTHON_BIN=/opt/converter/bin/python CONVERSION_TASK_ROOT=/tmp/conversion-tasks
 USER app
 EXPOSE 3000
 CMD ["node", "start-web.cjs"]

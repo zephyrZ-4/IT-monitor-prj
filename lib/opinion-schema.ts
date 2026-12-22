@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS opinion_items (
 );
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS document TEXT;
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS document_title TEXT;
+ALTER TABLE opinion_items ADD COLUMN IF NOT EXISTS matched_type TEXT;
+ALTER TABLE opinion_items ADD COLUMN IF NOT EXISTS matched_title TEXT;
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS checklist_type TEXT;
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS checklist_title TEXT;
 CREATE TABLE IF NOT EXISTS opinion_rows (
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS opinion_audit (
  id BIGSERIAL PRIMARY KEY, key_id UUID REFERENCES opinion_keys(id), job UUID,
  event TEXT NOT NULL, detail JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS pending_backup BIGINT REFERENCES opinion_backups(id);
 UPDATE opinion_jobs SET state='中断',error='服务已重启，请重新预览；写入中项目须先核验' WHERE state IN ('解析中','匹配中','预览中','导入中');
 UPDATE opinion_items SET state='需重新预览' WHERE state='已预览';
 `;
