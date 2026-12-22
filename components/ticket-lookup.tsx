@@ -129,7 +129,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         {result.approval_decided_at && <div><dt>审批时间</dt><dd>{formatDate(result.approval_decided_at)}</dd></div>}
         {result.approval_note && <div><dt>审批意见</dt><dd className="ticket-description-text">{result.approval_note}</dd></div>}
         {result.access_key&&<><div><dt>意见填写密钥</dt><dd><strong style={{letterSpacing:3}}>{result.access_key}</strong></dd></div><div><dt>密钥状态</dt><dd>{result.key_state}</dd></div><div><dt>到期时间（北京）</dt><dd>{result.key_expires_at?formatDate(result.key_expires_at):"未记录"}</dd></div><div><dt>剩余次数</dt><dd>{result.remaining} / {result.total_uses}</dd></div></>}
-      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。Excel 解析成功后扣一次，解析失败不扣次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
+      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。每个任务首次写入并核验成功扣一次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
     </div>}
   </>;
 }

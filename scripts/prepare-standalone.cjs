@@ -16,3 +16,5 @@ cpSync("public", ".next/standalone/public", { recursive: true });
 cpSync("scripts/start-web.cjs", ".next/standalone/start-web.cjs");
 mkdirSync(".next/standalone/scripts", { recursive: true });
 cpSync("scripts/oa-request.py", ".next/standalone/scripts/oa-request.py");
+
+cpSync("python", ".next/standalone/python", { recursive: true });

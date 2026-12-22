@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.3
+VERSION=0.6.4
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -14,7 +14,7 @@ die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 for utility in docker python3 sha256sum gzip; do command -v "$utility" >/dev/null || die "Missing utility: $utility"; done
 [[ $(uname -m) == x86_64 || $(uname -m) == amd64 ]] || die 'Linux amd64 is required'
 [[ $HEALTH_TIMEOUT =~ ^[0-9]+$ && $HEALTH_TIMEOUT -ge 10 && $HEALTH_TIMEOUT -le 300 ]] || die 'HEALTH_TIMEOUT must be 10-300 seconds'
-[[ $RELEASE_COMMIT =~ ^[0-9a-f]{40}$ ]] || die 'Use upgrade.sh from the complete release ZIP'
+[[ $RELEASE_COMMIT =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || die 'Use upgrade.sh from the complete release ZIP'
 if docker compose version >/dev/null 2>&1; then COMPOSE=(docker compose); UP_OPTIONS=(--no-deps --pull never)
 elif command -v docker-compose >/dev/null && docker-compose version >/dev/null 2>&1; then COMPOSE=(docker-compose); UP_OPTIONS=(--no-deps)
 else die 'Docker Compose V2 or docker-compose 1.29+ is required'; fi
@@ -198,8 +198,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-063.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-063\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-064.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-064\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -222,7 +222,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-063-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-064-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys

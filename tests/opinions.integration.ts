@@ -12,23 +12,27 @@ import {polarionHistory} from '../lib/polarion-history';
 async function processingHistory(_filters:Record<string,string>){return {rows:(await pool().query("SELECT ticket_id,previous_status,status FROM ticket_processing_history WHERE ticket_type='opinion-access' ORDER BY handled_at,id")).rows};}
 async function main(){
  assert.match(process.env.DB_NAME||'',/^cluster_monitor_test_/,'必须使用独立测试数据库');
+ let dropRead=true,blockVerification=false;
  let patches=0,revision=1,empty=false,svnDenied=false;
+ let denySecond=false,reads=[0,0,0];
  let template=[{uuid:'original-template-uuid',number:'1',checkitem:'检查项',checkpoint:'原模板'}];
  let attrs:Record<string,unknown>={id:'WI-1',title:'初次意见测试',type:'hardwareRequirement',status:'reviewed',itemId:'REQ-1',checklistType:'1',checklistResultData:null};
  const mock=http.createServer(async(req,res)=>{
+  if(blockVerification&&patches===2&&req.method==='GET'&&req.url?.includes('/WI-1')){req.socket.destroy();return;}
+  if(dropRead&&req.url?.includes('/WI-1')&&req.method==='GET'){dropRead=false;req.socket.destroy();return;}
   res.setHeader('Content-Type','application/json');res.setHeader('ETag',`"${revision}"`);
-  if(req.url?.startsWith('/repo/')){assert.equal(req.method,'GET');assert.equal(req.headers.authorization,'Basic '+Buffer.from('svn-reader:svn-secret').toString('base64'));if(svnDenied){res.statusCode=401;res.end('拒绝');return;}res.end(JSON.stringify(template));return;}
+  if(req.url?.startsWith('/repo/')){assert.equal(req.method,'GET');assert.equal(req.headers.authorization,'Basic '+Buffer.from('svn-reader:svn-secret').toString('base64'));const second=req.url.endsWith('/2');reads[second?2:1]++;if(svnDenied||(second&&denySecond)){res.statusCode=401;res.end('拒绝');return;}res.end(JSON.stringify(second?[{...template[0],uuid:'second-uuid',checkitem:'第二模板检查项'}]:template));return;}
   if(req.url?.includes('/enumerations/')){res.end(JSON.stringify({data:{attributes:{options:[{id:'1',name:'全局模板'},{id:'2',name:'另一检查单'}]}}}));return;}
   const url=new URL(req.url!,'http://mock');
   if(url.pathname==='/polarion/rest/v1/projects'){res.end(JSON.stringify({data:[{id:'test',attributes:{name:'项目一'}},{id:'second',attributes:{name:'项目二'}}]}));return;}
   if(url.pathname==='/polarion/rest/v1/projects/second/documents'){res.end(JSON.stringify({data:[{id:'second/_default/Other',attributes:{title:'项目二文档'}}]}));return;}
   if(req.url?.includes('/documents/Test')){res.end(JSON.stringify({data:{id:'test/_default/Test',attributes:{title:'测试文档'}}}));return;}
-  if(req.method==='PATCH'){assert.equal(req.headers['if-match'],`"${revision}"`);let b='';for await(const chunk of req)b+=chunk;attrs={...attrs,...JSON.parse(b).data.attributes};patches++;revision++;res.end('{}');}
+  if(req.method==='PATCH'){assert.equal(req.headers['if-match'],`"${revision}"`);let b='';for await(const chunk of req)b+=chunk;attrs={...attrs,...JSON.parse(b).data.attributes};patches++;revision++;req.socket.destroy();}
   else{const data={type:'workitems',id:'test/WI-1',attributes:attrs,relationships:{module:{data:{type:'documents',id:'test/_default/Test'}},countMember:{data:[{type:'users',id:'1'}]}}};const extra={...data,id:'test/WI-2',attributes:{...attrs,id:'WI-2',itemId:'REQ-BLOCKED',type:'unsupported'}};
    const query=new URL(req.url!,'http://mock').searchParams.get('query')||'';
    const wrong={...data,id:'test/WI-3',attributes:{...attrs,id:'WI-3',itemId:'REQ-WRONG',checklistType:'2'}};
    if(query.includes('w.C_TYPE=')){const values=empty?[]:query.includes("w.C_TYPE='unsupported'")?[extra]:[data,wrong];res.end(JSON.stringify({data:values,meta:{totalCount:values.length}}));return;}
-   res.end(JSON.stringify({data:req.url?.includes('/WI-1')?data:empty?[]:[data,extra,wrong]}));}
+   res.end(JSON.stringify({data:req.url?.includes('/WI-1')?data:req.url?.includes('/WI-3')?wrong:empty?[]:[data,extra,wrong]}));}
  });await new Promise<void>(r=>mock.listen(0,'0.0.0.0',r));process.env.POLARION_URL=`http://127.0.0.1:${(mock.address() as {port:number}).port}`;process.env.POLARION_TOKEN='mock';
  try{
   await ensureSchema();await saveConnectionSettings({url:process.env.POLARION_URL,itemIdField:'itemId',pat:process.env.POLARION_TOKEN,version:(await connectionSettings()).version},(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id);const admin=(await pool().query('SELECT id::text FROM admins LIMIT 1')).rows[0].id;
@@ -51,26 +55,75 @@ async function main(){
   const bad=await createOpinionJob(key.id,'test','bad.xlsx',Buffer.from('invalid excel'),randomUUID(),'_default/Test','test','1');let d=await wait(bad.id);assert.equal(d.job.state,'失败');assert.equal(d.job.charged,false);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.remaining,1);
   await deleteOpinionJob(key.id,bad.id);await assert.rejects(()=>ownedJob(key.id,bad.id),/不存在/);const deleted=await opinionHistory({key:found.access_key.toLowerCase(),job:bad.id});assert.ok('job' in deleted&&deleted.job.deleted_at,'用户删除任务仍保留管理员核验记录');
   const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('意见');sheet.addRow(['需求标识','编号','评审结果','评审专家','检查说明']);sheet.addRow(['REQ-1',1,'OK','1','首次填写']);sheet.addRow(['REQ-BLOCKED',1,'OK','1','不支持类型']);sheet.addRow(['REQ-OUTSIDE',1,'OK','1','不在文档']);sheet.addRow(['REQ-WRONG',1,'OK','1','模板不一致']);const bytes=Buffer.from(await wb.xlsx.writeBuffer());
+  reads=[0,0,0];
+  const mixed=await createOpinionJob(key.id,'test','mixed.xlsx',bytes,randomUUID(),'_default/Test','test',null);
+  d=await wait(mixed.id);
+  assert.deepEqual(reads,[0,1,1],JSON.stringify(d));
+  assert.equal(d.types.length,2);
+  assert.equal((await opinionJobItems(key.id,mixed.id,0,false,'2')).items[0].matched_title,'另一检查单');
+  await startOpinionJob(key.id,mixed.id,'preview');d=await wait(mixed.id);
+  assert.equal(d.items.filter(x=>x.state==='已预览').length,2,JSON.stringify(d));
+  assert.deepEqual(reads,[0,2,2]);
+  attrs.checklistType='2';
+  await startOpinionJob(key.id,mixed.id,'preview');d=await wait(mixed.id);
+  assert.match(d.items.find(x=>x.item==='REQ-1').error,/重新匹配/);
+  attrs.checklistType='1';
+  denySecond=true;
+  await startOpinionJob(key.id,mixed.id,'match');d=await wait(mixed.id);denySecond=false;
+  assert.equal(d.items.find(x=>x.item==='REQ-1').state,'已匹配');
+  assert.equal((await opinionJobItems(key.id,mixed.id,0,true,'2')).items[0].state,'匹配失败');
+  await deleteOpinionJob(key.id,mixed.id);
   const requestId=randomUUID();const [one,two]=await Promise.all([createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','192.0.2.2','1'),createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','192.0.2.2','1')]);assert.equal(one.id,two.id);
-  d=await wait(one.id);assert.equal(d.total,4,JSON.stringify(d));assert.equal(d.job.checklist_type,'1');assert.equal(d.job.checklist_title,'全局模板');assert.equal(d.items.find(i=>i.item==='REQ-1')?.state,'已匹配');assert.match(d.items.find(i=>i.item==='REQ-BLOCKED')?.error||'',/类型.*拦截/);assert.match(d.items.find(i=>i.item==='REQ-OUTSIDE')?.error||'',/文档内.*0/);assert.match(d.items.find(i=>i.item==='REQ-WRONG')?.error||'',/模板.*不一致/);assert.equal(d.items.filter(i=>i.selected).length,1);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.remaining,0);
-  const usage=await polarionHistory({kind:'opinions',key:found.access_key});assert.equal(usage.total,1);assert.equal(usage.rows[0].ip,'192.0.2.2');assert.deepEqual(Object.keys(usage.rows[0]).sort(),['ip','key','time']);
+  d=await wait(one.id);assert.equal(d.total,4,JSON.stringify(d));assert.equal(d.job.checklist_type,'1');assert.equal(d.job.checklist_title,'全局模板');assert.equal(d.items.find(i=>i.item==='REQ-1')?.state,'已匹配');assert.match(d.items.find(i=>i.item==='REQ-BLOCKED')?.error||'',/类型.*拦截/);assert.match(d.items.find(i=>i.item==='REQ-OUTSIDE')?.error||'',/文档内.*0/);assert.match(d.items.find(i=>i.item==='REQ-WRONG')?.error||'',/模板.*不一致/);assert.equal(d.items.filter(i=>i.selected).length,1);found=await lookupTicket(ticket.trackingCode,'K001','opinion-access');assert.equal(found.remaining,1);
+  assert.equal((await polarionHistory({kind:'opinions',key:found.access_key})).total,0);
   assert.equal((await createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','test','1')).id,one.id,'重试相同请求不重复扣次');
   await assert.rejects(()=>createOpinionJob(key.id,'test','test.xlsx',bytes,requestId,'_default/Test','test','2'),/同一上传请求/);
-  await assert.rejects(()=>createOpinionJob(key.id,'test','test.xlsx',bytes,randomUUID(),'_default/Test','test','1'),/剩余次数/);
+  const parallel=await createOpinionJob(key.id,'test','parallel.xlsx',bytes,randomUUID(),'_default/Test','test','1');
+  await wait(parallel.id);
+  await startOpinionJob(key.id,parallel.id,'preview');await wait(parallel.id);
   await assert.rejects(()=>ownedJob(randomUUID(),one.id),/无权访问/);
   await startOpinionJob(key.id,one.id,'preview');d=await wait(one.id);assert.equal(d.items[0].state,'已预览');
   attrs.checklistType='2';await startOpinionJob(key.id,one.id,'import');d=await wait(one.id);assert.match(d.items[0].error||'',/模板.*不一致/);assert.equal(patches,0);attrs.checklistType='1';await startOpinionJob(key.id,one.id,'preview');d=await wait(one.id);assert.equal(d.items[0].state,'已预览');
   template=[{...template[0],checkpoint:'模板已更新'}];await startOpinionJob(key.id,one.id,'import');d=await wait(one.id);assert.match(d.items[0].error||'',/模板.*变化/);assert.equal(patches,0);
   await startOpinionJob(key.id,one.id,'preview');d=await wait(one.id);assert.equal(d.items[0].state,'已预览');
-  await startOpinionJob(key.id,one.id,'import');d=await wait(one.id);assert.equal(d.items[0].state,'成功');assert.equal(patches,1);assert.equal(JSON.parse(attrs.checklistResultData as string)['1']['original-template-uuid'].attr.comment,'首次填写');
-  await startOpinionJob(key.id,one.id,'import');await wait(one.id);assert.equal(patches,1,'同一成功项目不重复写入');
-  const record=await opinionHistory({key:found.access_key.toLowerCase()});assert.ok(record.jobs);assert.equal(record.jobs.find(j=>j.id===one.id)?.success_count,1);
+  await startOpinionJob(key.id,parallel.id,'preview');await wait(parallel.id);
+  assert.equal(dropRead,false);
+  await Promise.all([one,parallel].map(j=>startOpinionJob(key.id,j.id,'import')));
+  const completed=await Promise.all([one,parallel].map(j=>wait(j.id)));
+  assert.equal(completed.filter(j=>j.job.charged).length,1);
+  const winner=completed.find(j=>j.job.charged)!;
+  assert.equal(winner.items[0].state,'成功');
+  assert.equal(patches,1,'PATCH 回包丢失时仅回读核验');
+  const usage=await polarionHistory({kind:'opinions',key:found.access_key});assert.equal(usage.total,1);assert.deepEqual(Object.keys(usage.rows[0]).sort(),['ip','key','time']);
+  await assert.rejects(()=>createOpinionJob(key.id,'test','test.xlsx',bytes,randomUUID(),'_default/Test','test','1'),/剩余次数/);
+  assert.equal(patches,1);assert.equal(JSON.parse(attrs.checklistResultData as string)['1']['original-template-uuid'].attr.comment,'首次填写');
+  await startOpinionJob(key.id,winner.job.id,'import');await wait(winner.job.id);assert.equal(patches,1,'同一成功项目不重复写入');
+  const record=await opinionHistory({key:found.access_key.toLowerCase()});assert.ok(record.jobs);assert.equal(record.jobs.find(j=>j.id===winner.job.id)?.success_count,1);
   assert.equal((await lookupTicket(ticket.trackingCode,'K001','opinion-access')).remaining,0,'历史查询不改变额度');
+  await deleteOpinionJob(key.id,winner.job.id);await assert.rejects(()=>ownedJob(key.id,winner.job.id),/不存在/);
   const other=await createTicket(validateTicket({type:'opinion-access',applicantName:'隔离测试',employeeId:'K002'}),'integration-test');await decideTicket(other.id,'已处理','批准',admin,1);const otherKey=(await lookupTicket(other.trackingCode,'K002','opinion-access')).access_key;
   await assert.rejects(()=>opinionHistory({key:otherKey,job:one.id}),/此密钥下没有/);
   await decideTicket(ticket.id,'已处理','重复保存',admin,1);assert.equal((await lookupTicket(ticket.trackingCode,'K001','opinion-access')).remaining,0);
+  await decideTicket(ticket.id,'已处理','增加额度',admin,2);
+  sheet.getCell('E2').value='再次填写';
+  const next=await createOpinionJob(key.id,'test','test.xlsx',Buffer.from(await wb.xlsx.writeBuffer()),randomUUID(),'_default/Test','test','1');
+  await wait(next.id);
+  await startOpinionJob(key.id,next.id,'preview');await wait(next.id);
+  blockVerification=true;
+  await startOpinionJob(key.id,next.id,'import');
+  const interrupted=await wait(next.id);
+  assert.ok(interrupted.job.pending_backup);
+  assert.equal(interrupted.job.charged,false);
+  await assert.rejects(()=>deleteOpinionJob(key.id,next.id),/核验/);
+  blockVerification=false;
+  await startOpinionJob(key.id,next.id,'import');
+  const recovered=await wait(next.id);
+  assert.equal(recovered.job.charged,true);
+  assert.equal(recovered.items[0].state,'成功');
+  assert.equal(patches,2);
+  assert.equal((await lookupTicket(ticket.trackingCode,'K001','opinion-access')).remaining,0);
   await decideTicket(ticket.id,'已驳回','停用',admin,undefined);await assert.rejects(()=>requireActiveKey(key.id),/已停用/);assert.equal((await lookupTicket(ticket.trackingCode,'K001','opinion-access')).access_key,null);
-  history=await processingHistory({type:'opinion-access',sort:'time',order:'asc'});assert.deepEqual(history.rows.filter(r=>r.ticket_id===ticket.id).map(r=>r.status),['已处理','已处理','已驳回']);
+  history=await processingHistory({type:'opinion-access',sort:'time',order:'asc'});assert.deepEqual(history.rows.filter(r=>r.ticket_id===ticket.id).map(r=>r.status),['已处理','已处理','已处理','已驳回']);
   assert.ok((await opinionHistory({key:record.key.code})).total>=2,'停用密钥仍可由管理员查询历史');
   console.log('意见密钥集成测试通过：工单批准、大小写、失败不扣次、成功扣一次、并发重试、额度耗尽、隔离、首次意见写入和停用。');
  }finally{await new Promise<void>(r=>mock.close(()=>r()));await pool().end();}

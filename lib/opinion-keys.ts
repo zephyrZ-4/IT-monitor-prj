@@ -13,6 +13,10 @@ export function normalizeKey(value:unknown):string {
 }
 export function generateKey(){let code:string;do{code=Array.from({length:8},()=>alphabet[randomInt(alphabet.length)]).join("");}while(!/[A-Z]/.test(code)||!/[0-9]/.test(code));return code;}
 export function validateUses(value:unknown){if(typeof value!=="number"||!Number.isInteger(value)||value<1||value>100000)throw Error("使用次数须为 1–100000 的整数");return value;}
+export async function checkPendingUses(db:import("pg").PoolClient,keyId:string,remaining:number){
+ const pending=await db.query('SELECT count(*)::int n FROM opinion_jobs WHERE key_id=$1 AND pending_backup IS NOT NULL AND NOT charged',[keyId]);
+ if(remaining<pending.rows[0].n)throw Error('有写入正在核验，请保留足够次数');
+}
 export async function decideTicket(id:string,status:string,note:string,adminId:string,uses:unknown){
  await ensureSchema();const db=await pool().connect();
  try{
@@ -25,6 +29,7 @@ export async function decideTicket(id:string,status:string,note:string,adminId:s
    const existing=await db.query("SELECT id,used_uses FROM opinion_keys WHERE ticket_id=$1 FOR UPDATE",[id]);
    if(existing.rowCount){
     if(total<existing.rows[0].used_uses)throw Error("总次数不能小于已使用次数");
+    await checkPendingUses(db,existing.rows[0].id,total-existing.rows[0].used_uses);
     await db.query("UPDATE opinion_keys SET total_uses=$1,version=version+1 WHERE ticket_id=$2",[total,id]);
    }else{
     // Retries avoid collisions without overwriting another applicant's key.

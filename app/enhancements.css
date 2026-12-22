@@ -39,6 +39,24 @@
   .ticket-settings-layout { grid-template-columns:1fr; gap:0; }
 }
 .sidebar-menu { padding-top:12px; }
+@media (min-width:701px) {
+  .app-shell > .sidebar {
+    position:sticky;
+    top:0;
+    align-self:flex-start;
+    height:100vh;
+    height:100dvh;
+    min-height:0;
+  }
+  .sidebar > .sidebar-menu {
+    min-height:0;
+    flex:1;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-width:thin;
+  }
+  .sidebar > .brand,.sidebar > .sidebar-foot { flex-shrink:0; }
+}
 .sidebar-module { border-bottom:1px solid #34445a; }
 .sidebar-module-title { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:44px; padding:0 19px; color:#dce5ef; font-size:14px; font-weight:600; cursor:pointer; list-style:none; }
 .sidebar-module-title::-webkit-details-marker { display:none; }

@@ -1,6 +1,6 @@
 import {pool,ensureSchema} from './db';
 import {requireUUID} from './opinions';
-import {validateUses} from './opinion-keys';
+import {validateUses,checkPendingUses} from './opinion-keys';
 export async function managedKeys(input:{filter?:unknown;page?:unknown}){
  await ensureSchema();const filter=input.filter==='all'?'all':'active',page=Math.max(0,Math.min(100000,Math.floor(Number(input.page)||0)));
  const where="($1='all' OR (t.status='已处理' AND k.enabled AND k.expires_at>now()))";
@@ -25,6 +25,7 @@ export async function updateManagedKey(input:{id?:unknown;version?:unknown;total
   const before=(await db.query('SELECT *,expires_at<=now() expired FROM opinion_keys WHERE id=$1 FOR UPDATE',[input.id])).rows[0];
   if(before.version!==input.version)throw Error('密钥配置已变化，请刷新后重试');
   if(total<before.used_uses)throw Error(`总次数不能小于已使用次数 ${before.used_uses}`);
+  await checkPendingUses(db,input.id,total-before.used_uses);
   if(input.enabled&&(before.expired||ticket.status!=='已处理'))throw Error(before.expired?'密钥已过期，不能重新启用，请重新申请工单':'工单尚未批准，不能启用密钥');
   const after=(await db.query('UPDATE opinion_keys SET total_uses=$1,enabled=$2,version=version+1 WHERE id=$3 RETURNING id,total_uses,used_uses,enabled,expires_at,version',[total,input.enabled,input.id])).rows[0];
   await db.query('INSERT INTO opinion_key_management(key_id,admin_id,before_data,after_data) VALUES($1,$2,$3,$4)',[input.id,adminId,JSON.stringify(before),JSON.stringify(after)]);
