@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS opinion_key_attempts (ip_hash TEXT NOT NULL, created_
 CREATE INDEX IF NOT EXISTS opinion_attempts_time ON opinion_key_attempts(created_at);
 CREATE TABLE IF NOT EXISTS opinion_settings(id INTEGER PRIMARY KEY CHECK(id=1), value JSONB NOT NULL);
 INSERT INTO opinion_settings VALUES(1,'[]') ON CONFLICT DO NOTHING;
+ALTER TABLE opinion_settings ADD COLUMN IF NOT EXISTS speed TEXT NOT NULL DEFAULT 'medium' CHECK(speed IN ('slow','medium','fast'));
 CREATE TABLE IF NOT EXISTS opinion_jobs (
  id UUID PRIMARY KEY, key_id UUID NOT NULL REFERENCES opinion_keys(id), request_id UUID NOT NULL,
  project TEXT NOT NULL, filename TEXT NOT NULL, content_hash TEXT NOT NULL, state TEXT NOT NULL, error TEXT,
@@ -57,6 +58,13 @@ CREATE TABLE IF NOT EXISTS opinion_audit (
  event TEXT NOT NULL, detail JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE opinion_jobs ADD COLUMN IF NOT EXISTS pending_backup BIGINT REFERENCES opinion_backups(id);
+ALTER TABLE opinion_items ADD COLUMN IF NOT EXISTS pending_id BIGINT REFERENCES opinion_backups(id);
+ALTER TABLE opinion_items ADD COLUMN IF NOT EXISTS retry BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS opinion_pending ON opinion_items(job,pending_id) WHERE pending_id IS NOT NULL;
+UPDATE opinion_items i SET pending_id=b.id FROM opinion_jobs j JOIN opinion_backups b ON b.id=j.pending_backup
+ WHERE j.id=i.job AND b.job=i.job AND b.item=i.item AND i.pending_id IS NULL;
+UPDATE opinion_items SET state='待核验',error=coalesce(error,'上次写入尚未核验') WHERE pending_id IS NOT NULL;
+UPDATE opinion_items SET retry=true WHERE error IS NOT NULL AND NOT retry;
 UPDATE opinion_jobs SET state='中断',error='服务已重启，请重新预览；写入中项目须先核验' WHERE state IN ('解析中','匹配中','预览中','导入中');
-UPDATE opinion_items SET state='需重新预览' WHERE state='已预览';
+UPDATE opinion_items SET state='需重新预览',preview=NULL,baseline=NULL WHERE state='已预览';
 `;

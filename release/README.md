@@ -1,11 +1,11 @@
 # 离线 Web 更新包
 
-版本 0.6.4。遵循已有部署更新流程：仅分发 Web 镜像、`upgrade.sh`、`DEPLOY-zh-CN.md`、`SHA256SUMS.txt`，不分发数据库、`.env` 或连接凭据。
+版本 0.6.6。遵循已有部署更新流程：仅分发 Web 镜像、`upgrade.sh`、`DEPLOY-zh-CN.md`、`SHA256SUMS.txt`，不分发数据库、`.env` 或连接凭据。
 
 `upgrade.sh` 支持 Bash 4+、Python 3.6+、Docker Compose V2 与 docker-compose 1.29+。脚本从原容器标签识别项目名，支持从任意目录传入原部署目录：
 
 ```bash
-bash /opt/cluster-monitor/cluster-monitor-upgrade-0.6.4-linux-amd64/upgrade.sh /opt/cluster-monitor/cluster-monitor-main
+bash /opt/cluster-monitor/cluster-monitor-upgrade-0.6.6-linux-amd64/upgrade.sh /opt/cluster-monitor/cluster-monitor-main
 ```
 
 打包时从已合并的 main 获取源码，以完整提交号设置镜像标签和脚本修订号：
@@ -13,11 +13,11 @@ bash /opt/cluster-monitor/cluster-monitor-upgrade-0.6.4-linux-amd64/upgrade.sh /
 ```bash
 REVISION=$(git rev-parse HEAD)
 docker build --platform linux/amd64 \
-  --label org.opencontainers.image.version=0.6.4 \
+  --label org.opencontainers.image.version=0.6.6 \
   --label org.opencontainers.image.revision="$REVISION" \
-  -t cluster-monitor:0.6.4 .
+  -t cluster-monitor:0.6.6 .
 set -o pipefail
-docker save cluster-monitor:0.6.4 | gzip -1 > cluster-monitor-web-0.6.4-linux-amd64.tar.gz
+docker save cluster-monitor:0.6.6 | gzip -1 > cluster-monitor-web-0.6.6-linux-amd64.tar.gz
 sed "s/RELEASE_COMMIT=__RELEASE_COMMIT__/RELEASE_COMMIT=$REVISION/" release/upgrade.sh > upgrade.sh
 ```
 

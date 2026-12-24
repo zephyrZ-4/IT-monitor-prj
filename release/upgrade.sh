@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.4
+VERSION=0.6.6
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -198,8 +198,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-064.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-064\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-066.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-066\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -222,7 +222,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-064-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-066-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys
@@ -263,6 +263,8 @@ printf 'Loading Web image %s...\n' "$IMAGE"
 docker load -i "$ARCHIVE"
 [[ $(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]] || die 'The archive does not contain a linux/amd64 image'
 [[ $(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$RELEASE_COMMIT" ]] || die 'Loaded image revision does not match the release'
+STAGE='testing the Node runtime before replacing Web'
+docker run --rm --network none --entrypoint node "$IMAGE" -e 'const {Worker}=require("node:worker_threads");new Worker("0",{eval:true});console.log("Node runtime OK",process.version)' || die 'Node runtime check failed. Original Web retained.'
 STAGE='replacing the Web container'
 REPLACED=1
 ACTIVATED=1
@@ -279,7 +281,15 @@ while (( SECONDS < deadline )); do
  if [[ -n $NEW_WEB ]] && docker exec "$NEW_WEB" node -e 'fetch("http://127.0.0.1:3000/api/polarion-experts/session",{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then READY=1;break;fi
  sleep 2
 done
+if [[ $READY != 1 ]]; then
+ failed_web=$(compose ps -aq "$WEB_SERVICE" 2>/dev/null || true)
+ if [[ -n $failed_web ]]; then docker logs --tail 120 "$failed_web" > "$BACKUP/web-failed.log" 2>&1 || true; fi
+fi
 [[ $READY == 1 ]] || die 'New Web did not become ready; automatic Web rollback follows'
+STAGE='checking opinion data migration'
+[[ $(sql "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='opinion_items' AND column_name IN ('pending_id','retry')") == 2 ]] || die 'Missing opinion verification fields'
+[[ $(sql "SELECT speed FROM opinion_settings WHERE id=1") =~ ^(slow|medium|fast)$ ]] || die 'Missing opinion speed setting'
+[[ $(sql "SELECT count(*) FROM opinion_jobs j WHERE j.pending_backup IS NOT NULL AND NOT EXISTS (SELECT 1 FROM opinion_items i WHERE i.job=j.id AND i.pending_id=j.pending_backup)") == 0 ]] || die 'Pending opinion write migration was incomplete'
 [[ $(compose ps -q "$DB_SERVICE") == "$DB_ID" ]] || die 'The original PostgreSQL container changed unexpectedly'
 sql "SELECT md5(coalesce(string_agg(id::text||username||password_hash,',' ORDER BY id),'')) FROM admins" > "$BACKUP/admins-after.txt"
 cmp -s "$BACKUP/admins-before.txt" "$BACKUP/admins-after.txt" || die 'Administrator records changed; inspect the backup'
