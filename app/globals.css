@@ -54,6 +54,13 @@
 .opinion-rule-item.active {border-color:#1684a5;background:#edf8fc;box-shadow:inset 3px 0 #1684a5;}
 .opinion-rule-item small {color:#69798c;}
 .opinion-rule-editor {min-width:0;padding:24px;}
+.opinion-speed {border-bottom:1px solid #e5ebf2;padding-bottom:12px;margin-bottom:20px}
+.opinion-speed h3 small {font-weight:400;margin-left:10px}
+.opinion-speed div {display:flex;flex-wrap:wrap;gap:8px}
+.opinion-speed .btn {display:grid;gap:4px;flex:1;min-width:120px;height:auto;padding:10px}
+.opinion-speed .btn small {font-weight:400;font-size:12px}
+.opinion-speed .btn[aria-pressed=true] {background:#edf6ff;border-color:#3388db;color:#135f9f}
+.opinion-speed p {font-size:13px;line-height:1.6;margin:10px 0 0}
 .opinion-rule-editor h3 {font-size:16px;margin:0 0 12px;}
 .opinion-config-section {border-top:1px solid #e5ebf2;margin-top:22px;padding-top:22px;}
 .opinion-status-options {display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 14px;}
@@ -80,6 +87,8 @@
 .polarion-workbench .polarion-document-row{align-items:flex-start}.polarion-document-row>.btn{margin-top:23px}.global-template-toolbar{align-items:flex-end;margin-bottom:14px}.global-template-toolbar>.field{min-width:0;flex:1}.global-template-toolbar .select{width:100%}@media(max-width:700px){.polarion-document-row>.btn{margin-top:0}.global-template-toolbar>.field{flex-basis:100%}}
 
 .opinion-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.opinion-upload-row{margin-top:18px}.opinion-task-grid small{line-height:1.6}.opinion-task-grid td{white-space:normal;overflow-wrap:anywhere}@media(max-width:1000px){.opinion-task-grid{grid-template-columns:1fr}}
+.opinion-retry {padding:10px 0;flex-wrap:wrap}
+.opinion-item-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .opinion-items {table-layout:fixed;width:100%}
 .opinion-items th,.opinion-items td {white-space:normal;overflow-wrap:anywhere;padding:12px 6px}
 .opinion-items td.item-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

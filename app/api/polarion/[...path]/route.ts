@@ -4,7 +4,7 @@ import { getAdmin,sameOrigin } from "@/lib/auth";
 import { pool,ensureSchema } from "@/lib/db";
 import {globalChecklistTypes,globalChecklistTemplate} from '@/lib/checklist-templates';
 import { KEY_COOKIE,loginOpinionKey,opinionSession,tokenHash } from "@/lib/opinion-keys";
-import { createOpinionJob,deleteOpinionJob,opinionJobItems,opinionRules,ownedJob,saveOpinionRules,selectOpinionItems,startOpinionJob,opinionProjects,opinionDocuments,opinionDocumentScope } from "@/lib/opinions";
+import { readOpinionSpeed,saveOpinionSpeed,createOpinionJob,deleteOpinionJob,opinionJobItems,opinionRules,ownedJob,saveOpinionRules,selectOpinionItems,startOpinionJob,opinionProjects,opinionDocuments,opinionDocumentScope } from "@/lib/opinions";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const json=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'no-store'}});
@@ -17,6 +17,12 @@ async function handle(request:NextRequest,context:Context){
    if(!(await getAdmin())&&!(await opinionSession()))return json({error:'请先验证密钥或登录管理员'},401);
    const id=request.nextUrl.searchParams.get('id'),refresh=request.nextUrl.searchParams.get('refresh')==='1';
    return json(id?{id,rows:await globalChecklistTemplate(id,refresh)}:{types:await globalChecklistTypes(refresh)});
+  }
+  if(path.join('/')==='speed'){
+   if(!(await getAdmin()))return json({error:'需要管理员登录'},401);
+   if(method==='GET')return json(await readOpinionSpeed());
+   if(method==='PUT')return json(await saveOpinionSpeed((await request.json())?.speed));
+   return json({error:'方法不支持'},405);
   }
   if(path.join('/')==='rules'){
    if(!(await getAdmin()))return json({error:'需要管理员登录'},401);
@@ -53,9 +59,9 @@ async function handle(request:NextRequest,context:Context){
   if(path[0]==='jobs'&&path[1]){
    const id=path[1],action=path[2];const job=await ownedJob(session.id,id);
    if(!action&&method==='DELETE'){await deleteOpinionJob(session.id,id);return json({ok:true});}
-   if(action==='items'&&method==='GET'){const page=Math.max(0,Math.min(10000,Math.floor(Number(request.nextUrl.searchParams.get('page'))||0)));return json(await opinionJobItems(session.id,id,page,request.nextUrl.searchParams.get("match")==="failed",request.nextUrl.searchParams.get("type")||""));}
+   if(action==='items'&&method==='GET'){const page=Math.max(0,Math.min(10000,Math.floor(Number(request.nextUrl.searchParams.get('page'))||0)));return json(await opinionJobItems(session.id,id,page,request.nextUrl.searchParams.get("match")==="failed",request.nextUrl.searchParams.get("type")||"",request.nextUrl.searchParams.get("match")==="errors"));}
    if(action==='select'&&method==='POST'){await selectOpinionItems(session.id,id,await request.json());return json({ok:true});}
-   if(['preview','import','match'].includes(action)&&method==='POST'){await startOpinionJob(session.id,id,action as 'preview'|'import'|'match');return json({ok:true});}
+   if(['preview','import','match'].includes(action)&&method==='POST'){const raw=await request.text();const filter=raw?JSON.parse(raw):{};await startOpinionJob(session.id,id,action as 'preview'|'import'|'match',filter);return json({ok:true});}
    if(action==='cancel'&&method==='POST'){if(!['预览中','导入中'].includes(job.state))throw Error('仅可暂停预览或导入');await pool().query('UPDATE opinion_jobs SET cancelled=true WHERE id=$1',[id]);return json({ok:true});}
    if(action==='diff'&&method==='GET'){
     const r=await pool().query('SELECT preview,error FROM opinion_items WHERE job=$1 AND item=$2',[id,request.nextUrl.searchParams.get('item')]);
@@ -63,8 +69,9 @@ async function handle(request:NextRequest,context:Context){
     const offset=Math.max(0,Math.floor(Number(request.nextUrl.searchParams.get('offset'))||0));return json({total:r.rows[0].preview.length,diffs:r.rows[0].preview.slice(offset,offset+100)});
    }
    if(action==='report'&&method==='GET'){
-    const data=(await pool().query('SELECT item,id,status,state,error FROM opinion_items WHERE job=$1 ORDER BY item',[id])).rows;
-    return new Response(data.map(row=>JSON.stringify(row)).join('\n'),{headers:{'Content-Type':'application/x-ndjson; charset=utf-8','Content-Disposition':`attachment; filename="${id}-report.jsonl"`,'Cache-Control':'no-store'}});
+    const errorsOnly=request.nextUrl.searchParams.get('errors')==='1';
+    const data=(await pool().query('SELECT item,id,matched_type,matched_title,status,state,error FROM opinion_items WHERE job=$1 AND (NOT $2 OR error IS NOT NULL) ORDER BY item',[id,errorsOnly])).rows;
+    return new Response(data.map(row=>JSON.stringify(row)).join('\n'),{headers:{'Content-Type':'application/x-ndjson; charset=utf-8','Content-Disposition':`attachment; filename="${id}-${errorsOnly?"errors":"report"}.jsonl"`,'Cache-Control':'no-store'}});
    }
   }
   return json({error:'接口不存在'},404);
