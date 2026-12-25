@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { ActiveTicketTypeOptions, type TicketTypeOption } from "@/components/active-ticket-type-options";
 import type { SubmitterRule } from "@/lib/submitter-rules";
-export function SubmitterRulesForm({ rules, typeOptions }: { rules: Array<SubmitterRule & { ticket_type: string }>; typeOptions?: TicketTypeOption[] }) {
-  const [type, setType] = useState("cluster-adjustment");
+export function SubmitterRulesForm({ rules, typeOptions, lockType = false, initialType = "cluster-adjustment" }: { rules: Array<SubmitterRule & { ticket_type: string }>; typeOptions?: TicketTypeOption[]; lockType?: boolean; initialType?: string }) {
+  const [type, setType] = useState(initialType);
   const [configs, setConfigs] = useState(() => new Map(rules.map(rule => [rule.ticket_type, { restricted: rule.restricted, people: rule.people }])));
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -29,10 +29,10 @@ export function SubmitterRulesForm({ rules, typeOptions }: { rules: Array<Submit
   }
 
   return <form className="card" onSubmit={submit}>
-    <div className="card-head"><h2>按工单类型配置</h2></div>
+    <div className="card-head"><h2>{lockType ? "提单人" : "按工单类型配置"}</h2></div>
     <div className="card-body"><fieldset className="ticket-applicants" disabled={busy}>
       <div className="field-grid">
-        <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => { setType(event.target.value); setError(""); setMessage(""); }}><ActiveTicketTypeOptions options={typeOptions}/></select></label>
+        {!lockType && <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => { setType(event.target.value); setError(""); setMessage(""); }}><ActiveTicketTypeOptions options={typeOptions}/></select></label>}
         <label className="field"><span>提单范围</span><select className="select" value={rule.restricted ? "people" : "all"} onChange={event => change({ ...rule, restricted: event.target.value === "people" })}>
           <option value="all">不限人员</option><option value="people">仅指定人员</option>
         </select></label>

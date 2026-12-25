@@ -24,9 +24,12 @@
 .tracking-code { font-size:20px; letter-spacing:2px; }
 .ticket-list-filters .field { min-width:150px; }
 .ticket-settings-layout { display:grid; grid-template-columns:224px minmax(0,1fr); gap:16px; align-items:start; }
-.ticket-settings-categories button { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:14px 16px; border:0; border-left:3px solid transparent; border-bottom:1px solid #eef0f3; background:#fff; color:#303133; text-align:left; font-size:14px; }
-.ticket-settings-categories button:last-child { border-bottom:0; }
-.ticket-settings-categories button:hover,.ticket-settings-categories button[aria-pressed=true] { border-left-color:#409eff; background:#ecf5ff; color:#2179cf; }
+.ticket-settings-categories { overflow:hidden; }
+.ticket-settings-categories button,.ticket-settings-categories a { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:14px 16px; border:0; border-left:3px solid transparent; border-bottom:1px solid #eef0f3; background:#fff; color:#303133; text-align:left; font-size:14px; text-decoration:none; }
+.ticket-settings-categories button:last-child,.ticket-settings-categories a:last-child { border-bottom:0; }
+.ticket-settings-categories button:hover,.ticket-settings-categories button[aria-pressed=true],.ticket-settings-categories a:hover,.ticket-settings-categories a[aria-current=page] { border-left-color:#409eff; background:#ecf5ff; color:#2179cf; }
+.admin-section-label { padding:12px 16px 6px; color:#909399; font-size:12px; }
+.admin-section-main { min-width:0; }
 .ticket-settings-list .card-head { gap:12px; }
 .ticket-settings-list .card-head p { margin:5px 0 0; font-size:13px; }
 .ticket-settings-list .card-head .btn { flex-shrink:0; }
@@ -108,6 +111,10 @@
 .ticket-mail-checks label { display:flex; align-items:start; gap:6px; font-size:13px; }
 .ticket-mail-checks small { color:#657486; }
 .ticket-mail-result { max-width:320px; white-space:normal; overflow-wrap:anywhere; }
+.ticket-mail-table { min-width:0; }
+.ticket-mail-records th,.ticket-mail-records td { padding:10px 8px; }
+.ticket-mail-table th { white-space:nowrap; }
+.ticket-mail-table td { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .export-sheets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0; }
 .export-section { margin:12px 0; padding:12px; border:1px solid #e2e8ef; min-width:0; }
 .export-sheets .export-section { margin:0; }
@@ -133,6 +140,9 @@
   .ticket-applicant-row .ticket-applicant-fields { grid-column:1 / -1; grid-row:2; }
 }
 .home-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.home-panel { margin-bottom:18px; }
+.home-panel .card-head p { margin:4px 0 0; font-size:13px; font-weight:400; }
+.home-panel .card-body { min-height:148px; }
 .home-list,.home-docs { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .home-announcement { border-bottom:1px solid #eef0f3; padding-bottom:10px; }
 .home-announcement:last-child { border-bottom:0; padding-bottom:0; }

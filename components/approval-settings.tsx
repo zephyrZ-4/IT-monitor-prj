@@ -10,7 +10,7 @@ async function saveSettings(method: "PUT" | "POST", body: unknown) {
   if (!response.ok) throw new Error((await response.json()).error ?? "保存失败");
 }
 
-export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions }: { type: string; initialPolicy: ApprovalPolicy; accounts: ApproverAccount[]; typeOptions?: TicketTypeOption[] }) {
+export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions, lockType = false }: { type: string; initialPolicy: ApprovalPolicy; accounts: ApproverAccount[]; typeOptions?: TicketTypeOption[]; lockType?: boolean }) {
   const router = useRouter();
   const [policy, setPolicy] = useState(initialPolicy);
   const [name, setName] = useState("");
@@ -48,15 +48,15 @@ export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions 
   }
 
   return <section className="card">
-    <div className="card-head"><h2>按工单类型配置</h2></div>
+    <div className="card-head"><h2>{lockType ? "审批" : "按工单类型配置"}</h2></div>
     <div className="card-body">
       <p className="notice">配置保存后对新提交的工单生效。待审批工单可以在工单详情中改派。</p>
       <form onSubmit={submit}>
         <fieldset className="ticket-applicants" disabled={busy}>
           <div className="field-grid">
-            <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => router.replace(`/admin/approvals?type=${event.target.value}`)}>
+            {!lockType && <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => router.replace(`/admin/approvals?type=${event.target.value}`)}>
               <ActiveTicketTypeOptions options={typeOptions}/>
-            </select></label>
+            </select></label>}
             <label className="field"><span>审批模式</span><select className="select" value={policy.mode} onChange={event => {
               const mode = event.target.value;
               if (isApprovalMode(mode)) update({ ...policy, mode });
@@ -77,7 +77,7 @@ export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions 
           {policy.mode === "online" && <div className="ticket-applicant">
             <h3 className="section-title">在线审批人</h3>
             {disabledNames.length > 0 && <p className="notice warning">已停用的账号不会收到新工单。保存时将移出候选名单 · {disabledNames.join("、")}</p>}
-            {enabled.length === 0 && <p className="notice warning">请先在下方创建或启用审批账号。</p>}
+            {enabled.length === 0 && <p className="notice warning">请先在工单配置的公共配置中创建或启用审批账号。</p>}
             <div className="field-grid">{enabled.map(account => <label key={account.id}>
               <input type="checkbox" checked={policy.approverIds.includes(account.id)} onChange={event => update({
                 ...policy, approverIds: event.target.checked ? [...policy.approverIds, account.id] : policy.approverIds.filter(id => id !== account.id),

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ActiveTicketTypeOptions, type TicketTypeOption } from "@/components/active-ticket-type-options";
 import type { mailConfiguration } from "@/lib/mail-settings";
 import { mailEvents, renderMailTemplate, templateFields, type MailEvent, type MailTemplate } from "@/lib/mail-types";
@@ -10,10 +11,16 @@ import { ticketTypeLabel } from "@/lib/ticket-types";
 
 type Config = Awaited<ReturnType<typeof mailConfiguration>>;
 const sections = { sender: "发件设置", recipients: "OA 收件人", rules: "工单通知规则", templates: "邮件模板" } as const;
+const sharedSections = { sender: "发件设置", recipients: "OA 收件人", templates: "邮件模板", records: "发送记录" } as const;
+type SharedSection = keyof typeof sharedSections;
 
-export function MailSettingsPanel({ config, typeOptions }: { config: Config; typeOptions?: TicketTypeOption[] }) {
+export function MailSettingsPanel({ config, typeOptions, panel, fixedType, shared = false, initialShared = "sender", records }: {
+  config: Config; typeOptions?: TicketTypeOption[]; panel?: keyof typeof sections; fixedType?: string;
+  shared?: boolean; initialShared?: SharedSection; records?: ReactNode;
+}) {
   const router = useRouter();
-  const [section, setSection] = useState<keyof typeof sections>("sender");
+  const [section, setSection] = useState<keyof typeof sections>(panel ?? "sender");
+  const current = panel ?? (shared ? (initialShared === "records" ? "sender" : initialShared) : section);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -31,25 +38,34 @@ export function MailSettingsPanel({ config, typeOptions }: { config: Config; typ
     finally { setBusy(false); }
   }
 
+  const heading = shared ? sharedSections[initialShared] : sections[current];
+  const body = shared && initialShared === "records" ? records : <section className="card ticket-settings-list">
+      <div className="card-head"><div><h2>{shared ? "邮件通知" : heading}</h2>{shared && <p className="muted">当前维护{heading}。每张工单自己的通知规则从工单目录进入。</p>}</div></div>
+      <div className="card-body">
+        {error && <p className="notice error" role="alert">{error}</p>}
+        {message && <p className="notice" role="status">{message}</p>}
+        <fieldset className="ticket-applicants" disabled={busy}>
+          {current === "sender" && <SenderSettings config={config} run={run}/>}
+          {current === "recipients" && <RecipientSettings config={config} run={run}/>}
+          {current === "rules" && <RuleSettings config={config} run={run} typeOptions={typeOptions} fixedType={fixedType}/>}
+          {current === "templates" && <TemplateSettings config={config} run={run}/>}
+        </fieldset>
+      </div>
+    </section>;
+  if (panel) return body;
+  if (shared) return <div>
+    <div className="toolbar" style={{ marginBottom: 16 }}>
+      {Object.entries(sharedSections).map(([key, label]) => <Link key={key} className={"btn" + (initialShared === key ? " primary" : "")} aria-current={initialShared === key ? "page" : undefined} href={key === "sender" ? "/admin/ticket-settings?section=mail" : "/admin/ticket-settings?section=mail&tab=" + key}>{label}</Link>)}
+    </div>
+    {body}
+  </div>;
   return <div className="ticket-settings-layout">
     <nav className="card ticket-settings-categories" aria-label="邮件通知配置">
       {Object.entries(sections).map(([key, label]) => <button key={key} type="button" aria-pressed={section === key} disabled={busy} onClick={() => {
         setSection(key as keyof typeof sections); setMessage(""); setError("");
       }}>{label}</button>)}
     </nav>
-    <section className="card ticket-settings-list">
-      <div className="card-head"><h2>{sections[section]}</h2></div>
-      <div className="card-body">
-        {error && <p className="notice error" role="alert">{error}</p>}
-        {message && <p className="notice" role="status">{message}</p>}
-        <fieldset className="ticket-applicants" disabled={busy}>
-          {section === "sender" && <SenderSettings config={config} run={run}/>}
-          {section === "recipients" && <RecipientSettings config={config} run={run}/>}
-          {section === "rules" && <RuleSettings config={config} run={run} typeOptions={typeOptions}/>}
-          {section === "templates" && <TemplateSettings config={config} run={run}/>}
-        </fieldset>
-      </div>
-    </section>
+    {body}
   </div>;
 }
 
@@ -128,14 +144,14 @@ function RecipientSettings({ config, run }: { config: Config; run: Run }) {
   </>;
 }
 
-function RuleSettings({ config, run, typeOptions }: { config: Config; run: Run; typeOptions?: TicketTypeOption[] }) {
-  const [type, setType] = useState("cluster-adjustment");
+function RuleSettings({ config, run, typeOptions, fixedType }: { config: Config; run: Run; typeOptions?: TicketTypeOption[]; fixedType?: string }) {
+  const [type, setType] = useState(fixedType ?? "cluster-adjustment");
   const [rules, setRules] = useState(() => new Map(config.rules.map(rule => [rule.ticket_type, { enabled: rule.enabled, recipients: rule.recipient_ids }])));
   const rule = rules.get(type) ?? { enabled: false, recipients: [] };
   const setRule = (value: typeof rule) => setRules(current => new Map(current).set(type, value));
   return <form onSubmit={event => { event.preventDefault(); void run({ action: "rule", type, rule }, "工单通知规则已保存。"); }}>
     <div className="field-grid">
-      <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => setType(event.target.value)}><ActiveTicketTypeOptions options={typeOptions}/></select></label>
+      {!fixedType && <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => setType(event.target.value)}><ActiveTicketTypeOptions options={typeOptions}/></select></label>}
       <label className="field"><span>邮件通知</span><select className="select" value={rule.enabled ? "on" : "off"} onChange={event => setRule({ ...rule, enabled: event.target.value === "on" })}><option value="off">关闭</option><option value="on">启用</option></select></label>
     </div>
     {rule.enabled && <div className="ticket-applicant"><h3 className="section-title">管理人员收件人</h3><p className="muted">留空时使用默认管理人员。在线审批提醒发给所选审批人绑定的 OA 邮箱。</p>

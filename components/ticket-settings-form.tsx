@@ -10,8 +10,8 @@ const fields = [
 
 type Editor = { action: "add" } | { action: "edit" | "delete"; index: number };
 
-export function TicketSettingsForm({ initialOptions, initialVersion }: { initialOptions: TicketOptions; initialVersion: number }) {
-  const [field, setField] = useState<(typeof fields)[number]>(fields[0]);
+export function TicketSettingsForm({ initialOptions, initialVersion, lockedField }: { initialOptions: TicketOptions; initialVersion: number; lockedField?: (typeof fields)[number]["key"] }) {
+  const [field, setField] = useState<(typeof fields)[number]>(fields.find(item => item.key === lockedField) ?? fields[0]);
   const [options, setOptions] = useState(initialOptions);
   const [version, setVersion] = useState(initialVersion);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -79,16 +79,9 @@ export function TicketSettingsForm({ initialOptions, initialVersion }: { initial
     void save(reordered, "已更新选项顺序。");
   }
 
-  return <div className="ticket-settings-layout">
-    <nav className="card ticket-settings-categories" aria-label="工单配置类别">
-      {fields.map(item => <button key={item.key} type="button" aria-pressed={field.key === item.key} disabled={busy} onClick={() => {
-        setField(item);
-        openEditor(null);
-      }}><span>{item.label}</span><span className="mono muted">{options[item.key].length}</span></button>)}
-    </nav>
-    <section className="card ticket-settings-list" aria-label={field.label}>
+  const panel = <section className="card ticket-settings-list" aria-label={field.label}>
       <div className="card-head">
-        <div><h2>{field.label}</h2><p className="muted">{field.description}</p></div>
+        <div><h2>{lockedField ? field.label : "公共下拉选项"}</h2><p className="muted">{lockedField ? field.description : field.label + "。" + field.description}</p></div>
         <button className="btn primary" type="button" disabled={busy || items.length >= 1000} onClick={() => openEditor({ action: "add" })}>＋ 新增</button>
       </div>
       {(editor || message || error) && <div className="card-body ticket-settings-feedback">
@@ -121,6 +114,15 @@ export function TicketSettingsForm({ initialOptions, initialVersion }: { initial
           </tr>)}</tbody>
         </table>
       </div> : <div className="empty">暂无选项，可点击“新增”添加。</div>}
-    </section>
+    </section>;
+  if (lockedField) return panel;
+  return <div>
+    <div className="toolbar" style={{ marginBottom: 16 }}>
+      {fields.map(item => <button key={item.key} className={"btn" + (field.key === item.key ? " primary" : "")} type="button" disabled={busy} onClick={() => {
+        setField(item);
+        openEditor(null);
+      }}>{item.label} · {options[item.key].length}</button>)}
+    </div>
+    {panel}
   </div>;
 }

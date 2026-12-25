@@ -1,18 +1,38 @@
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/shell";
+import { AdminSectionLayout, type AdminNavGroup } from "@/components/admin-section-layout";
 import { SystemSettings } from "@/components/system-settings";
-import { HomepageSettings } from "@/components/homepage-settings";
+import { HomepageSettings, type HomepageSection } from "@/components/homepage-settings";
 import { getAdmin } from "@/lib/auth";
 import { connectionSettings } from "@/lib/connection-settings";
 import { homepageAdmin } from "@/lib/homepage";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+const groups: AdminNavGroup[] = [
+  { label: "首页管理", items: [
+    { id: "announcements", label: "平台公告" },
+    { id: "docs", label: "使用文档" },
+    { id: "shortcuts", label: "常用入口" },
+  ] },
+  { label: "连接配置", items: [
+    { id: "polarion", label: "Polarion 连接" },
+    { id: "svn", label: "SVN 检查单" },
+  ] },
+];
+
+const homeSections = new Set<HomepageSection>(["announcements", "docs", "shortcuts"]);
+
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");
+  const requested = (await searchParams).section;
+  const section = requested === "polarion" || requested === "svn" || homeSections.has(requested as HomepageSection) ? requested! : "announcements";
   const [settings, homepage] = await Promise.all([connectionSettings(), homepageAdmin()]);
-  return <Shell title="平台设置" subtitle="维护 Polarion 连接和首页公告、文档与常用入口" admin>
-    <SystemSettings initial={{ ...settings, updatedAt: new Date(settings.updatedAt).toISOString() }}/>
-    <HomepageSettings initial={homepage}/>
+  return <Shell title="平台设置" subtitle="首页内容和连接配置分开维护" admin>
+    <AdminSectionLayout groups={groups} current={section} basePath="/admin/settings">
+      {section === "polarion" || section === "svn"
+        ? <SystemSettings key={section} section={section} initial={{ ...settings, updatedAt: new Date(settings.updatedAt).toISOString() }}/>
+        : <HomepageSettings key={section} section={section as HomepageSection} initial={homepage}/>}
+    </AdminSectionLayout>
   </Shell>;
 }

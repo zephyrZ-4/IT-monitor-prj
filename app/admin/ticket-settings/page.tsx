@@ -1,27 +1,52 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/shell";
-import { TicketSettingsForm } from "@/components/ticket-settings-form";
+import { AdminSectionLayout, type AdminNavGroup } from "@/components/admin-section-layout";
 import { TicketCatalogSettings } from "@/components/ticket-catalog-settings";
+import { TicketSettingsForm } from "@/components/ticket-settings-form";
+import { ApprovalAccounts } from "@/components/approval-settings";
+import { MailSettingsPanel } from "@/components/mail-settings-panel";
+import { MailRecords } from "@/components/mail-records";
 import { getAdmin } from "@/lib/auth";
 import { ticketSettings } from "@/lib/ticket-settings";
-import { adminTicketCatalog } from "@/lib/ticket-catalog";
+import { adminTicketCatalog, ticketTypeLabels } from "@/lib/ticket-catalog";
+import { approverAccounts } from "@/lib/approval-settings";
+import { mailConfiguration } from "@/lib/mail-settings";
+import { mailRecords } from "@/lib/mail-queue";
+import { ticketListPage } from "@/lib/ticket-list";
 
 export const dynamic = "force-dynamic";
 
-export default async function TicketSettingsPage() {
+const groups: AdminNavGroup[] = [
+  { label: "目录", items: [
+    { id: "catalog", label: "工单目录" },
+    { id: "categories", label: "分类管理" },
+  ] },
+  { label: "公共配置", items: [
+    { id: "approvers", label: "审批账号" },
+    { id: "mail", label: "邮件通知" },
+    { id: "options", label: "公共下拉选项" },
+  ] },
+];
+
+const sections = new Set(groups.flatMap(group => group.items.map(item => item.id)));
+
+export default async function TicketSettingsPage({ searchParams }: { searchParams: Promise<{ section?: string; tab?: string; page?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");
-  const [settings, catalog] = await Promise.all([ticketSettings(), adminTicketCatalog()]);
-  return <Shell title="工单配置" subtitle="维护分类、模板、内置工单规则和公共选项" admin>
-    <TicketCatalogSettings initial={catalog}/>
-    <section className="card"><div className="card-head"><h2>公共配置</h2></div><div className="card-body">
-      <p className="muted">审批账号、提单人限制、邮件通知和公共下拉选项在这里进入。每张内置工单的规则也可从上方列表打开。</p>
-      <div className="toolbar">
-        <Link className="btn" href="/admin/approvals">审批配置</Link>
-        <Link className="btn" href="/admin/submitter-rules">提单人限制</Link>
-        <Link className="btn" href="/admin/mail">邮件通知</Link>
-      </div>
-    </div></section>
-    <TicketSettingsForm initialOptions={settings.options} initialVersion={settings.version} key={settings.version}/>
+  const query = await searchParams;
+  const requested = query.section === "mail-records" || query.section === "mail-sender" || query.section === "mail-recipients" || query.section === "mail-templates" ? "mail" : query.section;
+  const section = requested && sections.has(requested) ? requested : "catalog";
+  const page = Math.min(10_000, ticketListPage(query.page));
+  const mailTab = query.section === "mail-records" || query.tab === "records" ? "records"
+    : query.section === "mail-recipients" || query.tab === "recipients" ? "recipients"
+    : query.section === "mail-templates" || query.tab === "templates" ? "templates"
+    : "sender";
+  const settings = section === "options" ? await ticketSettings() : null;
+  return <Shell title="工单配置" subtitle="先选目录或公共配置，再处理当前这一项" admin>
+    <AdminSectionLayout groups={groups} current={section} basePath="/admin/ticket-settings">
+      {(section === "catalog" || section === "categories") && <TicketCatalogSettings key={section} view={section} initial={await adminTicketCatalog()}/>}
+      {section === "approvers" && <ApprovalAccounts accounts={await approverAccounts()}/>}
+      {section === "mail" && <MailSettingsPanel key={mailTab} shared initialShared={mailTab} config={await mailConfiguration()} records={<MailRecords page={page} labels={await ticketTypeLabels()} {...await mailRecords(page)}/>}/>}
+      {section === "options" && settings && <TicketSettingsForm initialOptions={settings.options} initialVersion={settings.version}/>}
+    </AdminSectionLayout>
   </Shell>;
 }

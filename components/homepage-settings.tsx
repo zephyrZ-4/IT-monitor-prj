@@ -5,15 +5,18 @@ import { formatDate } from "@/lib/format";
 import type { HomepageAdmin } from "@/lib/homepage";
 
 const statusLabel = { draft: "草稿", published: "已发布", unpublished: "已下架" } as const;
+export type HomepageSection = "announcements" | "docs" | "shortcuts";
 
-export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
+export function HomepageSettings({ initial, section }: { initial: HomepageAdmin; section: HomepageSection }) {
   const [data, setData] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [editingAnnouncement, setEditingAnnouncement] = useState(false);
   const [announcementId, setAnnouncementId] = useState("");
   const [announcementTitle, setAnnouncementTitle] = useState("");
   const [announcementBody, setAnnouncementBody] = useState("");
+  const [editingDoc, setEditingDoc] = useState(false);
   const [docId, setDocId] = useState("");
   const [docTitle, setDocTitle] = useState("");
   const [docUrl, setDocUrl] = useState("");
@@ -37,13 +40,13 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
   }
 
   function editAnnouncement(item: HomepageAdmin["announcements"][number]) {
-    setAnnouncementId(item.id); setAnnouncementTitle(item.title); setAnnouncementBody(item.body);
+    setEditingAnnouncement(true); setAnnouncementId(item.id); setAnnouncementTitle(item.title); setAnnouncementBody(item.body); setMessage(""); setError("");
   }
-  function resetAnnouncement() { setAnnouncementId(""); setAnnouncementTitle(""); setAnnouncementBody(""); }
+  function resetAnnouncement() { setEditingAnnouncement(false); setAnnouncementId(""); setAnnouncementTitle(""); setAnnouncementBody(""); setMessage(""); setError(""); }
   function editDoc(item: HomepageAdmin["docs"][number]) {
-    setDocId(item.id); setDocTitle(item.title); setDocUrl(item.url); setDocEnabled(item.enabled);
+    setEditingDoc(true); setDocId(item.id); setDocTitle(item.title); setDocUrl(item.url); setDocEnabled(item.enabled); setMessage(""); setError("");
   }
-  function resetDoc() { setDocId(""); setDocTitle(""); setDocUrl(""); setDocEnabled(true); }
+  function resetDoc() { setEditingDoc(false); setDocId(""); setDocTitle(""); setDocUrl(""); setDocEnabled(true); setMessage(""); setError(""); }
   function toggleShortcut(id: string) {
     setShortcuts(current => current.includes(id) ? current.filter(item => item !== id) : current.length >= 4 ? current : [...current, id]);
   }
@@ -55,12 +58,14 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
     setShortcuts(items);
   }
 
-  return <>
-    {message && <div className="notice" role="status">{message}</div>}
-    {error && <div className="notice error" role="alert">{error}</div>}
-    <section className="card">
-      <div className="card-head"><h2>首页管理 · 平台公告</h2><span className="tag info">仅管理员</span></div>
-      <div className="card-body">
+  return <section className="card ticket-settings-list">
+    {message && <div className="card-body"><div className="notice" role="status">{message}</div></div>}
+    {error && <div className="card-body"><div className="notice error" role="alert">{error}</div></div>}
+    {section === "announcements" && <>
+      <div className="card-head"><div><h2>平台公告</h2><p className="muted">首页只显示已发布公告。先保存草稿，再从列表发布。</p></div>
+        {!editingAnnouncement && <button className="btn primary" type="button" disabled={busy} onClick={() => { setEditingAnnouncement(true); setAnnouncementId(""); setAnnouncementTitle(""); setAnnouncementBody(""); setMessage(""); setError(""); }}>新增公告</button>}
+      </div>
+      {editingAnnouncement && <div className="card-body ticket-settings-feedback">
         <form className="homepage-admin-form" onSubmit={async event => {
           event.preventDefault();
           if (await submit({ action: "saveAnnouncement", id: announcementId, title: announcementTitle, body: announcementBody }, announcementId ? "公告已保存" : "草稿已保存")) resetAnnouncement();
@@ -69,9 +74,11 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
           <label className="field"><span>公告正文</span><textarea className="textarea" value={announcementBody} maxLength={5000} onChange={event => setAnnouncementBody(event.target.value)} required/></label>
           <div className="toolbar">
             <button className="btn primary" type="submit" disabled={busy}>{announcementId ? "保存公告" : "保存草稿"}</button>
-            {announcementId && <button className="btn" type="button" onClick={resetAnnouncement}>取消编辑</button>}
+            <button className="btn" type="button" onClick={resetAnnouncement}>取消</button>
           </div>
         </form>
+      </div>}
+      <div className="card-body">
         <div className="table-wrap"><table>
           <thead><tr><th>标题</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead>
           <tbody>{data.announcements.map(item => <tr key={item.id}>
@@ -89,10 +96,12 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
           </tr>)}</tbody>
         </table>{!data.announcements.length && <div className="empty">还没有公告</div>}</div>
       </div>
-    </section>
-    <section className="card">
-      <div className="card-head"><h2>首页管理 · 使用文档</h2></div>
-      <div className="card-body">
+    </>}
+    {section === "docs" && <>
+      <div className="card-head"><div><h2>使用文档</h2><p className="muted">首页按这里的顺序显示已启用的 Docmost 链接。</p></div>
+        {!editingDoc && <button className="btn primary" type="button" disabled={busy} onClick={() => { setEditingDoc(true); setDocId(""); setDocTitle(""); setDocUrl(""); setDocEnabled(true); setMessage(""); setError(""); }}>添加文档</button>}
+      </div>
+      {editingDoc && <div className="card-body ticket-settings-feedback">
         <form className="homepage-admin-form" onSubmit={async event => {
           event.preventDefault();
           if (await submit({ action: "saveDoc", id: docId, title: docTitle, url: docUrl, enabled: docEnabled }, docId ? "文档已保存" : "文档已添加")) resetDoc();
@@ -102,27 +111,29 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
           <label className="settings-checkbox"><input type="checkbox" checked={docEnabled} onChange={event => setDocEnabled(event.target.checked)}/>在首页显示</label>
           <div className="toolbar">
             <button className="btn primary" type="submit" disabled={busy}>{docId ? "保存文档" : "添加文档"}</button>
-            {docId && <button className="btn" type="button" onClick={resetDoc}>取消编辑</button>}
+            <button className="btn" type="button" onClick={resetDoc}>取消</button>
           </div>
         </form>
-        <div className="table-wrap"><table>
-          <thead><tr><th>标题</th><th>链接</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody>{data.docs.map((item, index) => <tr key={item.id}>
-            <td className="homepage-admin-title">{item.title}</td>
-            <td className="homepage-admin-url">{item.url}</td>
-            <td>{item.enabled ? "显示" : "已停用"}</td>
-            <td><div className="toolbar">
-              <button className="btn" type="button" disabled={busy || index === 0} onClick={() => submit({ action: "moveDoc", id: item.id, direction: "up" }, "文档顺序已更新")}>上移</button>
-              <button className="btn" type="button" disabled={busy || index === data.docs.length - 1} onClick={() => submit({ action: "moveDoc", id: item.id, direction: "down" }, "文档顺序已更新")}>下移</button>
-              <button className="btn" type="button" disabled={busy} onClick={() => editDoc(item)}>编辑</button>
-              <button className="btn" type="button" disabled={busy} onClick={() => submit({ action: "saveDoc", id: item.id, title: item.title, url: item.url, enabled: !item.enabled }, item.enabled ? "文档已停用" : "文档已启用")}>{item.enabled ? "停用" : "启用"}</button>
-            </div></td>
-          </tr>)}</tbody>
-        </table>{!data.docs.length && <div className="empty">还没有文档链接</div>}</div>
-      </div>
-    </section>
-    <section className="card">
-      <div className="card-head"><h2>首页管理 · 常用入口</h2><span className="muted">最多 4 个，按当前顺序显示</span></div>
+      </div>}
+      <div className="table-wrap"><table>
+        <thead><tr><th>标题</th><th>链接</th><th>状态</th><th>顺序</th><th>操作</th></tr></thead>
+        <tbody>{data.docs.map((item, index) => <tr key={item.id}>
+          <td className="homepage-admin-title">{item.title}</td>
+          <td className="homepage-admin-url">{item.url}</td>
+          <td>{item.enabled ? "显示" : "已停用"}</td>
+          <td><div className="toolbar">
+            <button className="btn ticket-settings-move" type="button" disabled={busy || index === 0} onClick={() => submit({ action: "moveDoc", id: item.id, direction: "up" }, "文档顺序已更新")}>↑</button>
+            <button className="btn ticket-settings-move" type="button" disabled={busy || index === data.docs.length - 1} onClick={() => submit({ action: "moveDoc", id: item.id, direction: "down" }, "文档顺序已更新")}>↓</button>
+          </div></td>
+          <td><div className="toolbar">
+            <button className="btn" type="button" disabled={busy} onClick={() => editDoc(item)}>编辑</button>
+            <button className="btn" type="button" disabled={busy} onClick={() => submit({ action: "saveDoc", id: item.id, title: item.title, url: item.url, enabled: !item.enabled }, item.enabled ? "文档已停用" : "文档已启用")}>{item.enabled ? "停用" : "启用"}</button>
+          </div></td>
+        </tr>)}</tbody>
+      </table>{!data.docs.length && <div className="empty">还没有文档链接</div>}</div>
+    </>}
+    {section === "shortcuts" && <>
+      <div className="card-head"><div><h2>常用入口</h2><p className="muted">最多选择 4 个，按下方顺序显示在首页。</p></div></div>
       <div className="card-body">
         <div className="homepage-shortcut-picks">{data.catalog.map(item => <label key={item.id} className="settings-checkbox">
           <input type="checkbox" checked={shortcuts.includes(item.id)} disabled={busy || (!shortcuts.includes(item.id) && shortcuts.length >= 4)} onChange={() => toggleShortcut(item.id)}/>
@@ -130,13 +141,13 @@ export function HomepageSettings({ initial }: { initial: HomepageAdmin }) {
         </label>)}</div>
         <ol className="homepage-shortcut-order">{shortcuts.map((id, index) => {
           const item = data.catalog.find(entry => entry.id === id);
-          return <li key={id}><span>{item?.label ?? id}</span><div className="toolbar">
+          return <li key={id}><span>{index + 1}. {item?.label ?? id}</span><div className="toolbar">
             <button className="btn" type="button" disabled={busy || index === 0} onClick={() => moveShortcut(index, -1)}>上移</button>
             <button className="btn" type="button" disabled={busy || index === shortcuts.length - 1} onClick={() => moveShortcut(index, 1)}>下移</button>
           </div></li>;
         })}</ol>
         <button className="btn primary" type="button" disabled={busy} onClick={() => submit({ action: "saveShortcuts", items: shortcuts }, "常用入口已保存")}>保存常用入口</button>
       </div>
-    </section>
-  </>;
+    </>}
+  </section>;
 }

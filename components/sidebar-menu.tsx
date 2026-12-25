@@ -54,6 +54,7 @@ export function SidebarMenu({ admin, pendingTickets = 0, ticketGroups = ticketMe
         {links.map(({ href, label: text, icon }) => {
           const active = pathname === href.split("?")[0]
             || (href.startsWith("/admin/tickets?") && pathname.startsWith("/admin/tickets/"))
+            || (href === "/admin/ticket-settings" && pathname.startsWith("/admin/ticket-settings"))
             || (href === "/approvals/login" && isApprovalPage);
           return <Link key={href} href={href} className="side-link" aria-current={active ? "page" : undefined}>
             <span aria-hidden="true">{icon}</span>{text}

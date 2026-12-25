@@ -203,7 +203,7 @@ async function main() {
       const authResponse = await fetch(base + "/api/admin/login", { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: JSON.stringify({ username: admin.username, password: process.env.ADMIN_PASSWORD }) });
       assert.equal(authResponse.status, 200);
       const cookie = authResponse.headers.getSetCookie()[0].split(";", 1)[0];
-      for (const [path, heading] of [["/admin/mail", "邮件通知"], ["/admin/mail?section=history", "发送记录"], ["/admin/submitter-rules", "提单人限制"]]) {
+      for (const [path, heading] of [["/admin/mail", "邮件通知"], ["/admin/mail?section=history", "发送记录"], ["/admin/submitter-rules", "工单目录"]]) {
         const page = await fetch(base + path, { headers: { Cookie: cookie } });
         assert.equal(page.status, 200);
         assert.ok((await page.text()).includes(heading));
