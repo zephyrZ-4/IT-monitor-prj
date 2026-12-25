@@ -133,11 +133,6 @@ export async function createTicket(input: TicketInput, ip: string, images: Ticke
       const replacements = new Set(input.items.map(item => item.field === "限额" ? "cluster-adjustment" : "cluster-user-change"));
       for (const type of [...replacements].sort()) await checkSubmitter(client, type, input.employeeId, input.applicantName);
     }
-    if (ip !== "unknown") {
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [ip]);
-      const recent = await client.query("SELECT count(*)::int AS n FROM tickets WHERE submitted_ip=$1 AND created_at>now()-interval '10 minutes'", [ip]);
-      if (Number(recent.rows[0].n) >= 5) throw new Error("提交过于频繁，请稍后再试");
-    }
     if (batch) {
       const accounts = [...new Set(input.details?.account ? [input.details.account] : input.items.map((item) => item.account))];
       const found = await client.query("SELECT account FROM user_snapshots WHERE batch_id=$1 AND account=ANY($2::text[])", [batch.id, accounts]);

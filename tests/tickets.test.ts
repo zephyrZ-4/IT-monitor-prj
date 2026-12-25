@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseTicketLookup, validateTicket } from "../lib/tickets";
+import { publicTicketSubmitError, readTicketSubmitResponse, TICKET_RESULT_UNKNOWN, trackingCodeFrom } from "../lib/ticket-submit";
 import { readTicketImages } from "../lib/ticket-images";
 import { validateTicketOptions } from "../lib/ticket-settings";
 import { exportDefinition } from "../lib/export-schema";
@@ -107,6 +108,23 @@ test("工号查询在编号留空时列出摘要，有编号时仍精确查询",
   assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", page: Number.MAX_SAFE_INTEGER }), /页码无效/);
   assert.throws(() => parseTicketLookup({ employeeId: "1".repeat(61), type: "opinion-access" }), /工号/);
   assert.throws(() => parseTicketLookup({ employeeId, type: "opinion-access", trackingCode: "a".repeat(101) }), /查询编号/);
+});
+
+test("提交回执只接受非空查询编号，缺编号或非 JSON 成功响应视为结果未确认", async () => {
+  assert.equal(trackingCodeFrom({ trackingCode: " abc " }), "abc");
+  assert.equal(trackingCodeFrom({ trackingCode: "" }), "");
+  assert.equal(await readTicketSubmitResponse(new Response(JSON.stringify({ trackingCode: "code-1" }), { status: 201 })), "code-1");
+  await assert.rejects(readTicketSubmitResponse(new Response(JSON.stringify({ id: "x" }), { status: 201 })), new RegExp(TICKET_RESULT_UNKNOWN));
+  await assert.rejects(readTicketSubmitResponse(new Response("<html>bad gateway</html>", { status: 201 })), new RegExp(TICKET_RESULT_UNKNOWN));
+  await assert.rejects(readTicketSubmitResponse(new Response(JSON.stringify({ error: "当前工号不在允许提单的名单中" }), { status: 400 })), /名单/);
+  await assert.rejects(readTicketSubmitResponse(new Response("proxy error", { status: 502 })), /无法识别/);
+});
+
+test("提单接口不把数据库内部异常原文返回给用户", () => {
+  assert.equal(publicTicketSubmitError(new Error("申请人姓名长度须为 1-60 个字符")), "申请人姓名长度须为 1-60 个字符");
+  assert.equal(publicTicketSubmitError(new SyntaxError("Unexpected token")), "工单内容无效");
+  assert.equal(publicTicketSubmitError(new Error("duplicate key value violates unique constraint")), "提交失败，请稍后重试");
+  assert.equal(publicTicketSubmitError(new Error("connect ECONNREFUSED 127.0.0.1:5432")), "提交失败，请稍后重试");
 });
 
 test("各工单的导出工作表匹配实际内容", () => {

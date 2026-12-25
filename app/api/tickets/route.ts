@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "@/lib/auth";
 import { createTicket, validateTicket } from "@/lib/tickets";
 import { readTicketImages } from "@/lib/ticket-images";
+import { publicTicketSubmitError } from "@/lib/ticket-submit";
 
 export const runtime = "nodejs";
 
@@ -18,6 +19,6 @@ export async function POST(request: NextRequest) {
     const result = await createTicket(input, ip, images);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "提交失败" }, { status: 400 });
+    return NextResponse.json({ error: publicTicketSubmitError(error) }, { status: 400 });
   }
 }

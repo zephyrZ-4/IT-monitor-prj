@@ -5,7 +5,9 @@ import { useRef, useState } from "react";
 import { SearchSelect } from "@/components/search-select";
 import { TicketDescription } from "@/components/ticket-description";
 import { TicketApprovalField } from "@/components/ticket-approval-field";
+import { TicketSubmitBar, useTicketFormReady } from "@/components/ticket-submit-bar";
 import type { PublicApproval } from "@/lib/approval-types";
+import { postTicket, ticketFormIssue } from "@/lib/ticket-submit";
 import { ticketTypes, ticketSupportsImages, type AccountApplication, type TicketType, type TicketOptions, type TicketDetails } from "@/lib/ticket-types";
 
 export function ServiceTicketForm({ type, approval, options, projects, accounts, initialAccount = "" }: {
@@ -21,6 +23,7 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
+  const ready = useTicketFormReady();
   const polarion = type.startsWith("polarion-");
   const accountApplication = type === "cluster-account";
   const withImages = ticketSupportsImages(type);
@@ -29,25 +32,28 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
   function updateApplication(id: number, patch: Partial<AccountApplication>) {
     setApplications(current => current.map(item => item.id === id ? { ...item, ...patch } : item));
   }
-  async function submit(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    const approver = new FormData(event.currentTarget as HTMLFormElement).get("approvalCandidate");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready || busy) return;
+    const current = event.currentTarget;
+    if (unavailable) { setError("当前没有可用审批人，请联系管理员。"); return; }
+    const issue = ticketFormIssue(current);
+    if (issue) { setError(issue.message); issue.field.focus(); return; }
+    setBusy(true); setError("");
+    const approver = new FormData(current).get("approvalCandidate");
     try {
       const payload = { type, applicantName, employeeId, website, approval: { mode: approval.mode, value: approver ?? "" }, details: accountApplication ? { applications: applications.map(({ name, project, actualUser }) => ({ name, project, actualUser })) } : details };
       const form = new FormData();
       form.set("payload", JSON.stringify(payload));
       images.forEach(image => form.append("images", image));
-      const response = await fetch("/api/tickets", { method: "POST", body: form });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "提交失败");
-      setTrackingCode(result.trackingCode);
+      setTrackingCode(await postTicket({ body: form }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "提交失败"); }
     finally { setBusy(false); }
   }
 
   if (trackingCode) return <div className="card"><div className="card-body"><h2>工单提交成功</h2><p>已提交「{ticketTypes[type].label}」。请保存查询编号，之后配合提单人工号查询处理状态。</p>
     <div className="notice"><strong className="tracking-code">{trackingCode}</strong></div><Link className="btn primary" href={"/tickets/lookup?type=" + type}>查询工单</Link></div></div>;
-  return <form onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
+  return <form method="post" noValidate onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
     <div className="card ticket-applicant-block"><div className="card-head"><h2>{polarion ? "申请人信息" : "提单人信息"}</h2><span className="muted">无需登录</span></div>
       <div className="card-body ticket-applicant-fields">
         <label className="field"><span>{polarion ? "申请人姓名" : "提单人姓名"} *</span><input className="input" value={applicantName} onChange={event => setApplicantName(event.target.value)} maxLength={60} required/></label>
@@ -77,7 +83,6 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
       <TicketDescription description={details.description ?? ""} onDescriptionChange={description => update({ description })} images={images} onImagesChange={setImages}/>
     </div></div>}
     <input hidden tabIndex={-1} autoComplete="off" value={website} onChange={event => setWebsite(event.target.value)} aria-hidden="true"/>
-    {error && <div className="notice error" role="alert">{error}</div>}
-    <div className="form-actions"><Link className="btn" href="/">取消</Link><button className="btn primary" type="submit" disabled={busy || unavailable}>{busy ? "提交中…" : "提交工单"}</button></div>
+    <TicketSubmitBar ready={ready} busy={busy} unavailable={unavailable} submitLabel="提交工单" error={error}/>
   </fieldset></form>;
 }

@@ -7,7 +7,9 @@ import { formatBytes } from "@/lib/format";
 import type { ApplicantInput, TicketField } from "@/lib/tickets";
 import { MAX_POLARION_APPLICANTS, ticketTypes, type TicketType } from "@/lib/ticket-types";
 import { TicketApprovalField } from "@/components/ticket-approval-field";
+import { TicketSubmitBar, useTicketFormReady } from "@/components/ticket-submit-bar";
 import type { PublicApproval } from "@/lib/approval-types";
+import { postTicket, ticketFormIssue } from "@/lib/ticket-submit";
 
 type Item = { account: string; field: TicketField; volume: "home" | "data" | ""; requestedValue: string; reason: string };
 const newItem = (account = ""): Item => ({ account, field: "所属部门", volume: "", requestedValue: "", reason: "" });
@@ -36,6 +38,7 @@ export function TicketForm({ type, approval, accounts = [], initialAccount = "" 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [trackingCode, setTrackingCode] = useState("");
+  const ready = useTicketFormReady();
 
   function update(index: number, patch: Partial<Item>) {
     setItems((current) => current.map((item, position) => position === index ? { ...item, ...patch } : item));
@@ -50,25 +53,28 @@ export function TicketForm({ type, approval, accounts = [], initialAccount = "" 
     setAdditional(current => current.length + 1 >= MAX_POLARION_APPLICANTS ? current : [...current, { id, applicantName: "", employeeId: "" }]);
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
-    const approver = new FormData(event.currentTarget as HTMLFormElement).get("approvalCandidate");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ready || busy) return;
+    const form = event.currentTarget;
+    if (unavailable) { setError("当前没有可用审批人，请联系管理员。"); return; }
+    const issue = ticketFormIssue(form);
+    if (issue) { setError(issue.message); issue.field.focus(); return; }
+    setBusy(true); setError("");
+    const approver = new FormData(form).get("approvalCandidate");
     try {
-      const response = await fetch("/api/tickets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      setTrackingCode(await postTicket({ headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         type, applicantName, employeeId, website,
         approval: { mode: approval.mode, value: approver ?? "" },
         items: hasItems ? items.map(item => ({ ...item, volume: item.field === "限额" ? item.volume : null })) : undefined,
         additionalApplicants: isPolarion ? additional.map(({ applicantName, employeeId }) => ({ applicantName, employeeId })) : undefined,
-      }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "提交失败");
-      setTrackingCode(body.trackingCode);
+      }) }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "提交失败"); }
     finally { setBusy(false); }
   }
 
   if (trackingCode) return <div className="card"><div className="card-body"><h2>工单提交成功</h2><p>已提交「{ticketTypes[type].label}」{isPolarion ? "，共 " + (additional.length + 1) + " 人" : ""}。请保存查询编号，之后可配合{isPolarion ? "第一位申请人的工号" : "工号"}查看处理状态。</p><div className="notice"><strong style={{ fontSize: 20, letterSpacing: 2 }}>{trackingCode}</strong></div><Link className="btn primary" href={"/tickets/lookup?type=" + type}>查询工单</Link></div></div>;
-  return <form onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
+  return <form method="post" noValidate onSubmit={submit}><fieldset className="ticket-applicants" disabled={busy}>
     <div className="card ticket-applicant-block">
       <div className="card-head"><h2>{isPolarion ? "申请人名单" : "申请人信息"}</h2><span className="muted">{isPolarion ? "每单最多 " + MAX_POLARION_APPLICANTS + " 人 · 无需登录" : "无需登录"}</span></div>
       <div className="card-body">
@@ -104,7 +110,6 @@ export function TicketForm({ type, approval, accounts = [], initialAccount = "" 
       </div><div className="field" style={{ marginTop: 15 }}><label>申请原因 *</label><textarea className="textarea" value={item.reason} onChange={(event) => update(index, { reason: event.target.value })} maxLength={1000} required/></div></div>)}
       <button className="btn" type="button" disabled={items.length >= 10} onClick={() => setItems(current => current.length >= 10 ? current : [...current, newItem()])}>＋ 添加事项</button>
     </div></div>}
-    {error && <div className="notice error" role="alert">{error}</div>}
-    <div className="form-actions"><Link className="btn" href="/">取消</Link><button className="btn primary" type="submit" disabled={busy || unavailable}>{busy ? "提交中…" : hasItems ? "提交工单" : "申请"}</button></div>
+    <TicketSubmitBar ready={ready} busy={busy} unavailable={unavailable} submitLabel={hasItems ? "提交工单" : "申请"} error={error}/>
   </fieldset></form>;
 }
