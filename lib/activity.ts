@@ -37,7 +37,7 @@ export const activitySorts = [
   ["last", "结束批次用量"], ["coverage", "有效比较次数"],
 ] as const;
 export type ActivitySort = typeof activitySorts[number][0];
-export const activityScopes = [["all", "全部账号"], ["review", "待复核账号"], ["incomplete", "采集不完整"]] as const;
+export const activityScopes = [["all", "全部账号"], ["review", "连续低变化账号"], ["incomplete", "采集不完整"]] as const;
 
 export function queryValue(query: AnalysisQuery, key: string): string {
   return typeof query[key] === "string" ? query[key].trim() : "";
@@ -121,5 +121,5 @@ export function sortActivity(rows: ActivityRow[], sort: ActivitySort, ascending:
 export const observationLabels = { recorded: "已采集", missing: "用量未采集", absent: "账号未在本批出现" } as const;
 
 export function activityLabel(row: ActivityRow) {
-  return !row.presentAtEnd ? "结束批次未出现" : !row.complete ? "采集不完整" : row.candidate ? "待复核" : row.points.length < 2 ? "批次不足" : "未达到复核条件";
+  return !row.presentAtEnd ? "结束批次未出现" : !row.complete ? "采集不完整" : row.candidate ? "连续低变化" : row.points.length < 2 ? "批次不足" : "未满足连续低变化条件";
 }

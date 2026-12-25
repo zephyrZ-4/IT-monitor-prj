@@ -57,9 +57,11 @@ export async function analysisSnapshots(limit = 60): Promise<{ batches: Batch[];
   return { batches: batches.rows, users: users.rows };
 }
 
+export const ACTIVITY_BATCH_LIST_SQL = "SELECT b.id::text AS id, b.imported_at, b.user_count FROM import_batches b ORDER BY b.id DESC";
+
 export async function activityBatchList(): Promise<ActivityBatch[]> {
   await ensureSchema();
-  return (await pool().query<ActivityBatch>("SELECT id::text, imported_at, user_count FROM import_batches ORDER BY id DESC")).rows;
+  return (await pool().query<ActivityBatch>(ACTIVITY_BATCH_LIST_SQL)).rows;
 }
 
 export async function activitySnapshots(ids: string[], volume: VolumeMode): Promise<ActivitySnapshot[]> {

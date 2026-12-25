@@ -58,7 +58,7 @@ export const exportViews = {
     { key: "accounts", label: "账号用量活跃度", columns: [
       ...identity, size("firstUsed", "起始用量"), size("lastUsed", "结束用量"), size("net", "起止用量差"),
       size("movement", "逐批变化总量"), col("observed", "已采集批次"), col("total", "区间批次"),
-      col("comparable", "有效比较次数"), col("streak", "连续低变化次数"), col("result", "复核状态"),
+      col("comparable", "有效比较次数"), col("streak", "连续低变化次数"), col("result", "用量变化判定"),
     ], byAccount: true },
     { key: "points", label: "逐批用量", columns: [
       col("account", "账号"), col("name", "用户名称"), col("batch", "批次"), col("date", "导入时间"), col("state", "采集状态"), size("used", "已用"), size("delta", "较前一批变化"),

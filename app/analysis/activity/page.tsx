@@ -79,20 +79,20 @@ export default async function AccountActivity({ searchParams }: { searchParams: 
           </div>
         </form></div>
       </div>
-      <div className="notice">用量变化只反映两次导入间的净增减。逐批变化总量把相邻批次的增减取绝对值后相加；缺采不记成零，也不跨批补算。待复核要求区间采集完整，且结束批次往前连续达到低变化要求。用量平稳不能证明账号没有登录或运行任务。</div>
+      <div className="notice">用量变化只反映两次导入间的净增减。逐批变化总量把相邻批次的增减取绝对值后相加；缺采不记成零，也不跨批补算。所选目录在整个区间都有采集记录，并且从结束批次往前，连续相邻比较次数达到要求、每次已用空间变化的绝对值都在阈值内，即标记为「连续低变化」。默认连续至少 3 次、每次不超过 1 GB。该标记只描述存储用量，无需在平台上办理复核，也无法据此判断是否登录或运行任务。</div>
       {possible === 0 ? <div className="notice warning">当前范围只有 1 批数据。请选择不同的起止批次；如果目前只导入过一次，需等下一次成功导入后才能比较。</div> :
-        filters.intervals > possible && <div className="notice warning">当前范围最多可比较 {possible} 次，少于设定的连续 {filters.intervals} 次。扩大范围或调低次数后可筛选待复核账号。</div>}
+        filters.intervals > possible && <div className="notice warning">当前范围最多可比较 {possible} 次，少于设定的连续 {filters.intervals} 次。扩大范围或调低次数后可筛选连续低变化账号。</div>}
       <div className="analysis-metrics comparison-metrics">
         <div className="analysis-metric"><span>所选批次 · {volume}</span><strong>{filters.selected.length}</strong><small>最多可比较 {possible} 次</small></div>
         <div className="analysis-metric"><span>符合账号筛选</span><strong>{matching}</strong><small>包含区间内出现过的账号</small></div>
-        <div className="analysis-metric"><span>待复核账号</span><strong>{candidates}</strong><small>连续 ≥ {filters.intervals} 次 · 每次 ≤ {filters.gb} GB</small></div>
+        <div className="analysis-metric"><span>连续低变化账号</span><strong>{candidates}</strong><small>连续 ≥ {filters.intervals} 次 · 每次 ≤ {filters.gb} GB</small></div>
         <div className="analysis-metric"><span>采集不完整</span><strong>{incomplete}</strong><small>包括用量缺采或账号未出现在某批次</small></div>
       </div>
       <ExportPanel key={JSON.stringify(params)} view="activity" query={params} accounts={rows.map(({ account, name }) => ({ account, name }))}/>
       <div className="card">
         <div className="card-head"><h2>账号用量活跃度</h2><span className="muted">{rows.length} 个账号 · 第 {page}/{pages} 页</span></div>
         <nav className="analysis-choices" aria-label="活跃度结果范围">{activityScopes.map(([key, label]) => <Link key={key} aria-current={filters.scope === key ? "page" : undefined} className={"analysis-choice" + (filters.scope === key ? " active" : "")} href={activityHref(params, { scope: key })}>{label}</Link>)}</nav>
-        <div className="table-wrap"><table><thead><tr><th>账号 / 姓名</th><th>项目 / 部门</th><th>账号状态</th><th>起始用量</th>{sortable("last", "结束用量")}{sortable("net", "起止用量差")}{sortable("movement", "逐批变化总量")}{sortable("coverage", "有效比较")}{sortable("streak", "连续低变化") }<th>复核状态</th><th>操作</th></tr></thead><tbody>
+        <div className="table-wrap"><table><thead><tr><th>账号 / 姓名</th><th>项目 / 部门</th><th>账号状态</th><th>起始用量</th>{sortable("last", "结束用量")}{sortable("net", "起止用量差")}{sortable("movement", "逐批变化总量")}{sortable("coverage", "有效比较")}{sortable("streak", "连续低变化") }<th>用量变化判定</th><th>操作</th></tr></thead><tbody>
           {rows.slice((page - 1) * pageSize, page * pageSize).map(row => {
             const detailHref = activityHref(params, { account: row.account, page: String(page) }, "#activity-detail");
             return <tr key={row.account}>

@@ -107,7 +107,7 @@ async function exportData(request: Request) {
     notes.push(["起始批次", stamp(f.selected[0])], ["结束批次", stamp(f.selected.at(-1))], ["批次数", f.selected.length],
       ["目录", volumeLabel(f.volume)], ["项目 / 部门", f.group || "全部"], ["账号状态", f.status || "全部"], ["关键词", f.q || "全部"],
       ["低变化阈值（GB）", f.gb], ["连续低变化要求（次）", f.intervals],
-      ["口径", "逐批变化总量为相邻有效比较的绝对值之和；不跨缺采补算。待复核要求区间完整，且结束前连续达标。用量平稳不能证明账号未使用。"]);
+      ["口径", "逐批变化总量为相邻有效比较的绝对值之和；不跨缺采补算。所选目录在整个区间都有采集记录，并且从结束批次往前连续达到低变化要求，即判定为连续低变化。该标记只描述存储用量，无需在平台上办理复核，也无法据此判断是否登录或运行任务。"]);
     if (wants("accounts")) rows.accounts = users.map(row => ({
       ...identity(row), firstUsed: row.firstUsed, lastUsed: row.lastUsed, net: row.net, movement: row.movement, observed: row.observed,
       total: row.points.length, comparable: row.comparable, streak: row.comparable ? row.streak : null, result: activityLabel(row),
