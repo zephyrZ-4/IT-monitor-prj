@@ -7,16 +7,20 @@ import { analysisSections, polarionSections, ticketMenuGroups } from "@/lib/navi
 export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pendingTickets?: number }) {
   const pathname = usePathname();
   const isApprovalPage = pathname === "/approvals" || pathname.startsWith("/approvals/");
-  const currentModule = pathname.startsWith("/polarion") || pathname === "/admin/polarion" ? "polarion"
-    : pathname.startsWith("/tickets/") ? "tickets"
+  const currentModule = pathname === "/" ? "home"
+    : pathname.startsWith("/polarion") || pathname === "/admin/polarion" ? "polarion"
+    : pathname === "/tickets" || pathname.startsWith("/tickets/") ? "tickets"
     : pathname.startsWith("/admin") || isApprovalPage ? "system" : "cluster";
   const modules = [
+    { id: "home", label: "首页", groups: [], links: [
+      { href: "/", label: "平台首页", icon: "⌂" },
+    ] },
     { id: "tickets", label: "工单", groups: ticketMenuGroups, links: [
       { href: "/tickets/lookup", label: "工单查询", icon: "⌕" },
     ] },
     { id: "polarion", label: "Polarion数据", groups: [], links: polarionSections },
     { id: "cluster", label: "集群数据", groups: [], links: [
-      { href: "/", label: "数据总览", icon: "◫" },
+      { href: "/cluster", label: "数据总览", icon: "◫" },
       ...analysisSections,
     ] },
     { id: "system", label: "系统管理", groups: [], links: [
@@ -28,7 +32,7 @@ export function SidebarMenu({ admin, pendingTickets = 0 }: { admin: boolean; pen
         { href: "/admin/approvals", label: "审批配置", icon: "☑" },
         { href: "/admin/submitter-rules", label: "提单人限制", icon: "♙" },
         { href: "/admin/mail", label: "邮件通知", icon: "✉" },
-        { href: "/admin/settings", label: "设置", icon: "⚙" },
+        { href: "/admin/settings", label: "平台设置", icon: "⚙" },
       ] : []),
     ] },
   ];

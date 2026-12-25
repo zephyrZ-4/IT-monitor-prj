@@ -5,6 +5,7 @@ import { opinionSchema } from "./opinion-schema";
 import { historySchema } from "./history-schema";
 import { expertSchema } from "./expert-schema";
 import { initializeConnectionSettings } from "./connection-schema";
+import { initializeHomepage } from "./homepage-schema";
 import { approvalSchema } from "./approval-schema";
 import { notificationSchema } from "./notification-schema";
 
@@ -163,6 +164,7 @@ async function createSchema(client: PoolClient): Promise<void> {
   await client.query(approvalSchema);
   await client.query(notificationSchema);
   await initializeConnectionSettings(client);
+  await initializeHomepage(client);
   const exists = await client.query("SELECT 1 FROM admins LIMIT 1");
   if (!exists.rowCount) {
     const username = process.env.ADMIN_USERNAME || "admin";

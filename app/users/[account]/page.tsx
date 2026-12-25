@@ -17,7 +17,7 @@ export default async function UserPage({ params, searchParams }: { params: Promi
   const { user, history } = data;
   return <Shell title="用户详情" subtitle={`账号 ${user.account} 在 ${formatDate(data.batch.imported_at)} 的数据与此前趋势`}>
     <ExportPanel key={user.account + ":" + data.batch.id} view="user" query={{ account: user.account, batch: data.batch.id }}/>
-    <div className="toolbar" style={{ marginBottom: 17 }}><Link className="btn" href={batch ? `/analysis?batch=${encodeURIComponent(batch)}` : "/"}>← 返回总览</Link>{data.isLatest && <Link className="btn primary" href={`/tickets/new?account=${encodeURIComponent(user.account)}`}>申请修改</Link>}</div>
+    <div className="toolbar" style={{ marginBottom: 17 }}><Link className="btn" href={batch ? `/analysis?batch=${encodeURIComponent(batch)}` : "/cluster"}>← 返回总览</Link>{data.isLatest && <Link className="btn primary" href={`/tickets/new?account=${encodeURIComponent(user.account)}`}>申请修改</Link>}</div>
     <div className="grid-2">
       <div className="card"><div className="card-head"><h2>用户信息</h2><span className="tag">{user.status}</span></div><div className="card-body"><dl className="detail-list"><div><dt>用户账号</dt><dd>{user.account}</dd></div><div><dt>用户名称</dt><dd>{user.name || "—"}</dd></div><div><dt>所属部门</dt><dd>{user.department || "—"}</dd></div><div><dt>实际使用人</dt><dd>{user.actual_user || "—"}</dd></div></dl></div></div>
       <div className="card"><div className="card-head"><h2>所选批次配额</h2><span className="muted">{formatDate(data.batch.imported_at)}</span></div><div className="card-body"><div style={{ display: "grid", gap: 18 }}>
