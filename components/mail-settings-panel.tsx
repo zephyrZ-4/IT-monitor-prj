@@ -2,16 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ActiveTicketTypeOptions } from "@/components/active-ticket-type-options";
+import { ActiveTicketTypeOptions, type TicketTypeOption } from "@/components/active-ticket-type-options";
 import type { mailConfiguration } from "@/lib/mail-settings";
 import { mailEvents, renderMailTemplate, templateFields, type MailEvent, type MailTemplate } from "@/lib/mail-types";
 import type { OaRecipient } from "@/lib/oa-mail";
-import { ticketTypeLabel, type TicketType } from "@/lib/ticket-types";
+import { ticketTypeLabel } from "@/lib/ticket-types";
 
 type Config = Awaited<ReturnType<typeof mailConfiguration>>;
 const sections = { sender: "发件设置", recipients: "OA 收件人", rules: "工单通知规则", templates: "邮件模板" } as const;
 
-export function MailSettingsPanel({ config }: { config: Config }) {
+export function MailSettingsPanel({ config, typeOptions }: { config: Config; typeOptions?: TicketTypeOption[] }) {
   const router = useRouter();
   const [section, setSection] = useState<keyof typeof sections>("sender");
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function MailSettingsPanel({ config }: { config: Config }) {
         <fieldset className="ticket-applicants" disabled={busy}>
           {section === "sender" && <SenderSettings config={config} run={run}/>}
           {section === "recipients" && <RecipientSettings config={config} run={run}/>}
-          {section === "rules" && <RuleSettings config={config} run={run}/>}
+          {section === "rules" && <RuleSettings config={config} run={run} typeOptions={typeOptions}/>}
           {section === "templates" && <TemplateSettings config={config} run={run}/>}
         </fieldset>
       </div>
@@ -128,14 +128,14 @@ function RecipientSettings({ config, run }: { config: Config; run: Run }) {
   </>;
 }
 
-function RuleSettings({ config, run }: { config: Config; run: Run }) {
-  const [type, setType] = useState<TicketType>("cluster-adjustment");
+function RuleSettings({ config, run, typeOptions }: { config: Config; run: Run; typeOptions?: TicketTypeOption[] }) {
+  const [type, setType] = useState("cluster-adjustment");
   const [rules, setRules] = useState(() => new Map(config.rules.map(rule => [rule.ticket_type, { enabled: rule.enabled, recipients: rule.recipient_ids }])));
   const rule = rules.get(type) ?? { enabled: false, recipients: [] };
   const setRule = (value: typeof rule) => setRules(current => new Map(current).set(type, value));
   return <form onSubmit={event => { event.preventDefault(); void run({ action: "rule", type, rule }, "工单通知规则已保存。"); }}>
     <div className="field-grid">
-      <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => setType(event.target.value as TicketType)}><ActiveTicketTypeOptions/></select></label>
+      <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => setType(event.target.value)}><ActiveTicketTypeOptions options={typeOptions}/></select></label>
       <label className="field"><span>邮件通知</span><select className="select" value={rule.enabled ? "on" : "off"} onChange={event => setRule({ ...rule, enabled: event.target.value === "on" })}><option value="off">关闭</option><option value="on">启用</option></select></label>
     </div>
     {rule.enabled && <div className="ticket-applicant"><h3 className="section-title">管理人员收件人</h3><p className="muted">留空时使用默认管理人员。在线审批提醒发给所选审批人绑定的 OA 邮箱。</p>

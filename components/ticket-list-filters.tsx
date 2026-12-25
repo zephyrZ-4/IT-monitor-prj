@@ -2,25 +2,30 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ticketCategoryEntries, ticketDisplayStatuses, ticketTypeEntries, ticketTypesForCategory } from "@/lib/ticket-types";
+import { ticketCategoryEntries, ticketDisplayStatuses, ticketTypeEntries } from "@/lib/ticket-types";
 import { ticketListFilter, type TicketListFilter } from "@/lib/ticket-list";
+import type { lookupTicketTypes } from "@/lib/ticket-catalog";
 
-export function TicketListFilters({ initialFilter }: { initialFilter: TicketListFilter }) {
+type LookupCatalog = Awaited<ReturnType<typeof lookupTicketTypes>>;
+
+export function TicketListFilters({ initialFilter, catalog }: { initialFilter: TicketListFilter; catalog?: LookupCatalog }) {
   const [filter, setFilter] = useState(initialFilter);
-  const types = filter.category ? ticketTypesForCategory(filter.category) : ticketTypeEntries;
+  const categories = catalog?.categories ?? ticketCategoryEntries.map(([id, entry]) => ({ id, label: entry.label }));
+  const types = catalog?.types ?? ticketTypeEntries.map(([id, entry]) => ({ id, label: entry.label, category: entry.category, legacy: entry.legacy }));
+  const visibleTypes = filter.category ? types.filter(item => item.category === filter.category) : types;
 
   return <form action="/admin/tickets" className="card ticket-list-filters">
     <div className="card-body toolbar ticket-query">
       <label className="field"><span>工单大类</span>
         <select className="select" name="category" value={filter.category} onChange={event => setFilter(ticketListFilter({ ...filter, category: event.target.value, type: "" }))}>
           <option value="">全部大类</option>
-          {ticketCategoryEntries.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}
+          {categories.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
         </select>
       </label>
       <label className="field"><span>工单类型</span>
         <select className="select" name="type" value={filter.type} onChange={event => setFilter(ticketListFilter({ ...filter, type: event.target.value }))}>
           <option value="">全部类型</option>
-          {types.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}
+          {visibleTypes.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
         </select>
       </label>
       <label className="field"><span>工单状态</span>

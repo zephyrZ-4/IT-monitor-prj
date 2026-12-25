@@ -3,7 +3,6 @@ import { approvalOptions, lockApprovalSettings } from "@/lib/approval-settings";
 import { approverSession } from "@/lib/approver-auth";
 import { isApprovalMode, isApproverId, type ApprovalEvent, type ApprovalMode, type ApprovalState, type PublicApproval } from "@/lib/approval-types";
 import { ensureSchema, pool } from "@/lib/db";
-import type { TicketType } from "@/lib/ticket-types";
 import { enqueueTicketMail, invalidateApprovalMail } from "@/lib/mail-queue";
 
 export type ApprovalSelection = { mode: ApprovalMode; value: string };
@@ -36,7 +35,7 @@ async function addEvent(db: PoolClient, input: {
     VALUES($1,$2,$3,$4,$5,$6,$7)`, [input.ticketId, input.action, input.approverId, input.name, input.adminId ?? null, input.actor ?? "", input.note ?? ""]);
 }
 
-export async function submissionApproval(db: PoolClient, type: TicketType, selection?: ApprovalSelection, legacyName?: string) {
+export async function submissionApproval(db: PoolClient, type: string, selection?: ApprovalSelection, legacyName?: string) {
   await lockApprovalSettings(db, true);
   return resolveApproval(await approvalOptions(db, type), selection, legacyName);
 }
@@ -121,7 +120,7 @@ export async function assignedApprovals(approverId: string, pending: boolean, re
   const { rows: [{ total }] } = await pool().query<{ total: number }>(`SELECT count(*)::int AS total FROM tickets WHERE ${where}`, values);
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pages, requestedPage);
-  const { rows } = await pool().query<{ id: string; ticket_type: TicketType; applicant_name: string; created_at: Date; approval_state: ApprovalState }>(
+  const { rows } = await pool().query<{ id: string; ticket_type: string; applicant_name: string; created_at: Date; approval_state: ApprovalState }>(
     `SELECT id,ticket_type,applicant_name,created_at,approval_state FROM tickets WHERE ${where}
      ORDER BY ${pending ? "created_at" : "approval_decided_at"} DESC,id DESC LIMIT $3 OFFSET $4`,
     [...values, pageSize, (page - 1) * pageSize],

@@ -5,9 +5,7 @@ import { defaultMailTemplates, validateMailTemplate, type MailEvent, type MailTe
 import { isOaId, mailBaseUrl, type OaRecipient } from "@/lib/oa-mail";
 import { encryptPat } from "@/lib/polarion-secret";
 import { mailSettings } from "@/lib/mail-sender";
-import type { TicketType } from "@/lib/ticket-types";
-
-type MailRule = { ticket_type: TicketType; enabled: boolean; recipient_ids: string[] };
+type MailRule = { ticket_type: string; enabled: boolean; recipient_ids: string[] };
 
 function ids(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 100 || !value.every(isOaId)) throw new Error("请从已确认的 OA 收件人中选择，最多 100 人");
@@ -91,7 +89,7 @@ export async function saveMailBinding(approverId: unknown, oaId: unknown) {
   }
 }
 
-export async function saveMailRule(type: TicketType, value: unknown) {
+export async function assertMailRule(value: unknown) {
   const input = value as { enabled?: unknown; recipients?: unknown } | null;
   if (!input || typeof input.enabled !== "boolean") throw new Error("通知规则无效");
   const selected = ids(input.recipients);
@@ -100,8 +98,13 @@ export async function saveMailRule(type: TicketType, value: unknown) {
   if (input.enabled && (!config.oa_url || !config.platform_url || !config.password_encrypted)) throw new Error("请先保存发件设置");
   if (input.enabled && !selected.length && !config.default_recipients.length) throw new Error("请指定收件人或在发件设置中添加默认收件人");
   await verifyRecipients(selected);
+  return { enabled: input.enabled, recipients: selected };
+}
+
+export async function saveMailRule(type: string, value: unknown) {
+  const rule = await assertMailRule(value);
   await pool().query(`INSERT INTO oa_mail_rules(ticket_type,enabled,recipient_ids) VALUES($1,$2,$3)
-    ON CONFLICT(ticket_type) DO UPDATE SET enabled=EXCLUDED.enabled,recipient_ids=EXCLUDED.recipient_ids`, [type, input.enabled, selected]);
+    ON CONFLICT(ticket_type) DO UPDATE SET enabled=EXCLUDED.enabled,recipient_ids=EXCLUDED.recipient_ids`, [type, rule.enabled, rule.recipients]);
 }
 
 export async function saveMailTemplate(event: MailEvent, value: unknown) {

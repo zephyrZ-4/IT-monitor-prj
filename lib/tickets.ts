@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { ensureSchema, pool } from "@/lib/db";
 import { latestBatch } from "@/lib/data";
-import { defaultTicketType, isTicketType, MAX_POLARION_APPLICANTS, MAX_TICKET_IMAGES, ticketSupportsImages, ticketTypes, type TicketType, type TicketDetails, type TicketOptions } from "@/lib/ticket-types";
+import { defaultTicketType, isTemplateId, isTicketType, MAX_POLARION_APPLICANTS, MAX_TICKET_IMAGES, ticketSupportsImages, ticketTypes, type TicketType, type TicketDetails, type TicketOptions } from "@/lib/ticket-types";
+import { publishedTemplate } from "@/lib/ticket-catalog";
+import { formValuesSummary, templateSupportsImages, validateFormValues, type TemplateOptionSource } from "@/lib/ticket-template";
+import { ticketSettings } from "@/lib/ticket-settings";
 import type { TicketImage } from "@/lib/ticket-images";
 import { recordAssignment, submissionApproval, validateApprovalSelection, type ApprovalSelection } from "@/lib/ticket-approvals";
 import { ticketDisplayStatus } from "@/lib/approval-schema";
@@ -20,7 +23,7 @@ export interface TicketItemInput {
 }
 
 export interface TicketInput {
-  type: TicketType;
+  type: string;
   applicantName: string;
   employeeId: string;
   items: TicketItemInput[];
@@ -28,6 +31,8 @@ export interface TicketInput {
   details?: TicketDetails;
   website?: string;
   approval?: ApprovalSelection;
+  templateVersion?: number;
+  formValues?: Record<string, string>;
 }
 
 export type ApplicantInput = { applicantName: string; employeeId: string };
@@ -43,19 +48,26 @@ export function validateTicket(body: unknown): TicketInput {
   if (!body || typeof body !== "object") throw new Error("工单内容无效");
   const source = body as Record<string, unknown>;
   const type = source.type === undefined ? defaultTicketType : source.type;
-  if (!isTicketType(type)) throw new Error("请选择有效的工单类型");
+  if (!isTicketType(type) && !isTemplateId(type)) throw new Error("请选择有效的工单类型");
   const applicantName = bounded(source.applicantName, "申请人姓名", 60);
   const employeeId = bounded(source.employeeId, "工号", 60);
   const website = typeof source.website === "string" ? source.website : "";
   const approval = validateApprovalSelection(source.approval);
   const applicant = { type, applicantName, employeeId, website, ...(approval ? { approval } : {}) };
-  if (type !== "polarion-user" && source.additionalApplicants !== undefined) throw new Error("此类工单只填写一位提单人");
-  if (!["cluster-resource", "cluster-user-change", "polarion-user", "opinion-access"].includes(type)) {
+  if (isTemplateId(type)) {
+    if (!Number.isSafeInteger(source.templateVersion) || Number(source.templateVersion) < 1) throw new Error("工单模板版本无效，请刷新页面");
+    if (!source.formValues || typeof source.formValues !== "object" || Array.isArray(source.formValues)) throw new Error("请填写工单内容");
+    return { ...applicant, items: [], templateVersion: Number(source.templateVersion), formValues: source.formValues as Record<string, string> };
+  }
+  if (!isTicketType(type)) throw new Error("请选择有效的工单类型");
+  const builtinType: TicketType = type;
+  if (builtinType !== "polarion-user" && source.additionalApplicants !== undefined) throw new Error("此类工单只填写一位提单人");
+  if (!["cluster-resource", "cluster-user-change", "polarion-user", "opinion-access"].includes(builtinType)) {
     if (source.items !== undefined && (!Array.isArray(source.items) || source.items.length)) throw new Error("此类工单仅提交一个申请或问题");
     if (!source.details || typeof source.details !== "object" || Array.isArray(source.details)) throw new Error("请填写工单详情");
     const values = source.details as Record<string, unknown>;
     const details: TicketDetails = {};
-    if (type === "cluster-account") {
+    if (builtinType === "cluster-account") {
       if (!Array.isArray(values.applications) || values.applications.length < 1 || values.applications.length > 10) throw new Error("每单须包含 1–10 条账号申请");
       details.applications = values.applications.map((raw, index) => {
         if (!raw || typeof raw !== "object") throw new Error("账号申请事项无效");
@@ -68,19 +80,19 @@ export function validateTicket(body: unknown): TicketInput {
       });
     } else {
       if (values.applications !== undefined) throw new Error("此类工单仅提交一个申请或问题");
-      if (type === "polarion-password" || type === "polarion-work") details.project = bounded(values.project, "所在项目", 200);
+      if (builtinType === "polarion-password" || builtinType === "polarion-work") details.project = bounded(values.project, "所在项目", 200);
       else details.account = bounded(values.account, "集群账户名称", 100);
-      if (type === "polarion-work") details.category = bounded(values.category, "问题类型", 200);
-      if (type === "cluster-adjustment" && !approval) details.approver = bounded(values.approver, "审批人", 200);
-      if (type !== "polarion-password") details.description = bounded(values.description, "详细描述", 10000);
+      if (builtinType === "polarion-work") details.category = bounded(values.category, "问题类型", 200);
+      if (builtinType === "cluster-adjustment" && !approval) details.approver = bounded(values.approver, "审批人", 200);
+      if (builtinType !== "polarion-password") details.description = bounded(values.description, "详细描述", 10000);
     }
     return { ...applicant, items: [], details };
   }
-  if (!ticketTypes[type].hasItems) {
+  if (!ticketTypes[builtinType].hasItems) {
     if (source.items !== undefined && (!Array.isArray(source.items) || source.items.length)) throw new Error("此类工单不需要填写资源修改项");
     const extra = source.additionalApplicants;
     if (extra === undefined) return { ...applicant, items: [] };
-    if (type !== "polarion-user" || !Array.isArray(extra) || extra.length >= MAX_POLARION_APPLICANTS) throw new Error("Polarion 每单最多申请 " + MAX_POLARION_APPLICANTS + " 人");
+    if (builtinType !== "polarion-user" || !Array.isArray(extra) || extra.length >= MAX_POLARION_APPLICANTS) throw new Error("Polarion 每单最多申请 " + MAX_POLARION_APPLICANTS + " 人");
     const seen = new Set([employeeId.toLowerCase()]);
     const additionalApplicants = extra.map((raw, index): ApplicantInput => {
       const position = index + 2;
@@ -102,7 +114,7 @@ export function validateTicket(body: unknown): TicketInput {
     const account = bounded(item.account, `第 ${index + 1} 条账号`, 100);
     const field = item.field;
     if (!TICKET_FIELDS.includes(field as TicketField)) throw new Error(`第 ${index + 1} 条字段不允许申请`);
-    if (type === "cluster-user-change" && field === "限额") throw new Error("信息变更只支持所属部门、状态和实际使用人");
+    if (builtinType === "cluster-user-change" && field === "限额") throw new Error("信息变更只支持所属部门、状态和实际使用人");
     const volume = field === "限额" ? item.volume : null;
     if (field === "限额" && volume !== "home" && volume !== "data") throw new Error(`第 ${index + 1} 条限额申请须选择目录`);
     const requestedValue = bounded(item.requestedValue, `第 ${index + 1} 条目标值`, 200);
@@ -119,10 +131,21 @@ export function validateTicket(body: unknown): TicketInput {
   return { ...applicant, items };
 }
 
+async function dynamicOptionLists(): Promise<Record<TemplateOptionSource, string[]>> {
+  const [settings, batch] = await Promise.all([ticketSettings(), latestBatch()]);
+  const clusterProjects = batch
+    ? [...new Set((await pool().query<{ department: string }>("SELECT DISTINCT department FROM user_snapshots WHERE batch_id=$1", [batch.id])).rows.map(row => row.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"))
+    : [];
+  return { manual: [], "cluster-projects": clusterProjects, "polarion-projects": settings.options.polarionProjects, "polarion-categories": settings.options.polarionCategories };
+}
+
 export async function createTicket(input: TicketInput, ip: string, images: TicketImage[] = []) {
   await ensureSchema();
-  if (images.length > MAX_TICKET_IMAGES || (images.length && !ticketSupportsImages(input.type))) throw new Error("此类工单不支持这些图片附件");
-  const requiresCluster = input.type.startsWith("cluster-");
+  if (isTemplateId(input.type)) return createDynamicTicket(input, ip, images);
+  if (!isTicketType(input.type)) throw new Error("请选择有效的工单类型");
+  const builtinType = input.type;
+  if (images.length > MAX_TICKET_IMAGES || (images.length && !ticketSupportsImages(builtinType))) throw new Error("此类工单不支持这些图片附件");
+  const requiresCluster = builtinType.startsWith("cluster-");
   const batch = requiresCluster ? await latestBatch() : null;
   if (requiresCluster && !batch) throw new Error("管理员尚未导入用户数据，暂不能提交集群工单");
   const client = await pool().connect();
@@ -189,7 +212,47 @@ export async function createTicket(input: TicketInput, ip: string, images: Ticke
   }
 }
 
-export async function lookupTicket(trackingCode: string, employeeId: string, type: TicketType = defaultTicketType) {
+async function createDynamicTicket(input: TicketInput, ip: string, images: TicketImage[]) {
+  const published = await publishedTemplate(input.type);
+  if (!published) throw new Error("该类型已停止接单");
+  if (published.version !== input.templateVersion) throw new Error("工单模板已更新，请刷新页面后重试");
+  const supportsImages = templateSupportsImages(published.snapshot);
+  if (images.length > MAX_TICKET_IMAGES || (images.length && !supportsImages)) throw new Error("此类工单不支持这些图片附件");
+  const imageField = published.snapshot.fields.find(field => field.type === "images");
+  if (imageField?.required && !images.length) throw new Error("请上传图片附件");
+  const formValues = validateFormValues(published.snapshot, input.formValues ?? {}, await dynamicOptionLists());
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    await checkSubmitter(client, input.type, input.employeeId, input.applicantName);
+    const approval = await submissionApproval(client, input.type, input.approval);
+    const id = randomUUID();
+    const trackingCode = randomBytes(12).toString("base64url");
+    await client.query(
+      `INSERT INTO tickets (id,tracking_code,applicant_name,employee_id,submitted_ip,ticket_type,details,approval_state,approval_approver_id,approval_name,template_id,template_version,form_values)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)`,
+      [id, trackingCode, input.applicantName, input.employeeId, ip, input.type,
+        JSON.stringify({ description: formValuesSummary(published.snapshot, formValues), category: published.category.label }),
+        approval.state, approval.approverId, approval.name, input.type, published.version, JSON.stringify(formValues)],
+    );
+    if (approval.approverId) await recordAssignment(client, id, approval.approverId, approval.name);
+    for (const [index, image] of images.entries()) {
+      await client.query("INSERT INTO ticket_images (id,ticket_id,position,filename,content_type,data) VALUES ($1,$2,$3,$4,$5,$6)", [
+        randomUUID(), id, index + 1, image.filename, image.contentType, image.bytes,
+      ]);
+    }
+    await enqueueTicketMail(client, id, approval.state === "pending" ? "approval" : "processing");
+    await client.query("COMMIT");
+    return { id, trackingCode };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function lookupTicket(trackingCode: string, employeeId: string, type: string = defaultTicketType) {
   await ensureSchema();
   const result = await pool().query(
     `SELECT t.id,t.ticket_type,${ticketDisplayStatus} AS status,t.created_at,t.updated_at,t.admin_note,
@@ -211,13 +274,13 @@ export const TICKET_SUMMARY_PAGE_SIZE = 20;
 
 export type TicketSummary = {
   created_at: Date;
-  ticket_type: TicketType;
+  ticket_type: string;
   status: string;
 };
 
 export type TicketLookupQuery =
-  | { mode: "list"; employeeId: string; type: TicketType; page: number }
-  | { mode: "ticket"; employeeId: string; type: TicketType; trackingCode: string };
+  | { mode: "list"; employeeId: string; type: string; page: number }
+  | { mode: "ticket"; employeeId: string; type: string; trackingCode: string };
 
 export function ticketSummaryOffset(page: number): number {
   if (!Number.isInteger(page) || page < 1) throw new Error("页码无效");
@@ -234,7 +297,7 @@ export function parseTicketLookup(body: unknown): TicketLookupQuery {
   if (!employeeId) throw new Error("工号必填");
   if (employeeId.length > 60) throw new Error("请输入有效的工号");
   const type = source.type === undefined ? defaultTicketType : source.type;
-  if (!isTicketType(type)) throw new Error("请选择有效的工单类型");
+  if (!isTicketType(type) && !isTemplateId(type)) throw new Error("请选择有效的工单类型");
   if (source.trackingCode !== undefined && typeof source.trackingCode !== "string") throw new Error("请输入有效的查询编号");
   const trackingCode = typeof source.trackingCode === "string" ? source.trackingCode.trim() : "";
   if (!trackingCode) {
@@ -247,7 +310,7 @@ export function parseTicketLookup(body: unknown): TicketLookupQuery {
   return { mode: "ticket", employeeId, type, trackingCode };
 }
 
-export async function listTicketSummaries(employeeId: string, type: TicketType, page: number) {
+export async function listTicketSummaries(employeeId: string, type: string, page: number) {
   await ensureSchema();
   const offset = ticketSummaryOffset(page);
   const result = await pool().query<TicketSummary>(

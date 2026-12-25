@@ -7,7 +7,7 @@ import { removeMailRecipient, saveMailBinding, saveMailRecipient, saveMailRule, 
 import { mailSender } from "@/lib/mail-sender";
 import { mailHtml } from "@/lib/mail-types";
 import { isOaId, OaMailClient } from "@/lib/oa-mail";
-import { isTicketType, ticketTypes } from "@/lib/ticket-types";
+import { isConfigurableTicketType } from "@/lib/ticket-types";
 
 export async function POST(request: NextRequest) {
   const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
       case "binding": await saveMailBinding(body.approverId, body.oaId); break;
       case "rule": {
         const type: unknown = body.type;
-        if (!isTicketType(type) || ticketTypes[type].legacy) throw new Error("请选择有效的工单类型");
+        if (!isConfigurableTicketType(type)) throw new Error("请选择有效的工单类型");
         await saveMailRule(type, body.rule);
         break;
       }

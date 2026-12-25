@@ -7,6 +7,7 @@ import { getAdmin } from "@/lib/auth";
 import { mailConfiguration } from "@/lib/mail-settings";
 import { mailRecords } from "@/lib/mail-queue";
 import { ticketListPage } from "@/lib/ticket-list";
+import { adminTicketTypeOptions, ticketTypeLabels } from "@/lib/ticket-catalog";
 
 export default async function MailPage({ searchParams }: { searchParams: Promise<{ section?: string; page?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");
@@ -18,6 +19,6 @@ export default async function MailPage({ searchParams }: { searchParams: Promise
       <Link href="/admin/mail" className={`btn ${history ? "" : "primary"}`} aria-current={history ? undefined : "page"}>通知配置</Link>
       <Link href="/admin/mail?section=history" className={`btn ${history ? "primary" : ""}`} aria-current={history ? "page" : undefined}>发送记录</Link>
     </nav>
-    {history ? <MailRecords page={page} {...await mailRecords(page)}/> : <MailSettingsPanel config={await mailConfiguration()}/>}
+    {history ? <MailRecords page={page} labels={await ticketTypeLabels()} {...await mailRecords(page)}/> : <MailSettingsPanel config={await mailConfiguration()} typeOptions={await adminTicketTypeOptions()}/>}
   </Shell>;
 }

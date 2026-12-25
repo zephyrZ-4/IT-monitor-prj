@@ -5,11 +5,12 @@ import { formatDate } from "@/lib/format";
 import { defaultMailTemplates, mailEvents, mailHtml, renderMailTemplate, type MailEvent, type MailState } from "@/lib/mail-types";
 import { mailSender } from "@/lib/mail-sender";
 import { OaMailClient, OaMailError } from "@/lib/oa-mail";
-import { ticketTypeLabel, type TicketType } from "@/lib/ticket-types";
+import { ticketTypeLabel } from "@/lib/ticket-types";
+import { ticketTypeLabels } from "@/lib/ticket-catalog";
 
 export async function enqueueTicketMail(db: PoolClient, ticketId: string, event: MailEvent) {
   const { rows: [ticket] } = await db.query<{
-    ticket_type: TicketType; created_at: Date; approval_approver_id: string | null; approval_name: string;
+    ticket_type: string; created_at: Date; approval_approver_id: string | null; approval_name: string;
     platform_url: string; recipient_ids: string[]; subject: string | null; body: string | null;
   }>(`SELECT t.ticket_type,t.created_at,t.approval_approver_id::text,t.approval_name,s.platform_url,m.subject,m.body,
       CASE WHEN cardinality(r.recipient_ids)>0 THEN r.recipient_ids ELSE s.default_recipients END AS recipient_ids
@@ -18,7 +19,7 @@ export async function enqueueTicketMail(db: PoolClient, ticketId: string, event:
   if (!ticket) return;
   const url = ticket.platform_url + (event === "approval" ? `/approvals/${ticketId}` : `/admin/tickets/${ticketId}`);
   const message = renderMailTemplate(ticket.subject !== null && ticket.body !== null ? { subject: ticket.subject, body: ticket.body } : defaultMailTemplates[event], {
-    工单类型: ticketTypeLabel(ticket.ticket_type), 状态: mailEvents[event], 提交时间: formatDate(ticket.created_at), 处理链接: url,
+    工单类型: ticketTypeLabel(ticket.ticket_type, await ticketTypeLabels()), 状态: mailEvents[event], 提交时间: formatDate(ticket.created_at), 处理链接: url,
   });
   if (event === "approval") {
     await db.query(`INSERT INTO oa_mail_queue(ticket_id,event,approver_id,oa_id,recipient_name,subject,body)
@@ -41,7 +42,7 @@ export async function invalidateApprovalMail(db: PoolClient, ticketId: string) {
 }
 
 export type MailRecord = {
-  id: string; ticket_id: string; ticket_type: TicketType; event: MailEvent; recipient_name: string; subject: string;
+  id: string; ticket_id: string; ticket_type: string; event: MailEvent; recipient_name: string; subject: string;
   state: MailState; error: string; oa_mail_id: string; attempts: number; created_at: Date; updated_at: Date;
 };
 

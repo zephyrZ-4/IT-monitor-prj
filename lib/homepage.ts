@@ -1,5 +1,6 @@
 import { ensureSchema, pool } from "@/lib/db";
 import { ticketTypeEntries } from "@/lib/ticket-types";
+import { catalogTemplates } from "@/lib/ticket-catalog";
 
 export const HOMEPAGE_ANNOUNCEMENT_LIMIT = 5;
 export const HOMEPAGE_SHORTCUT_LIMIT = 4;
@@ -15,7 +16,8 @@ export const homepageShortcutCatalog = [
   ...ticketTypeEntries.filter(([, entry]) => !entry.legacy).map(([id, entry]) => ({ id: "ticket-" + id, href: entry.href, label: entry.label })),
 ] as const;
 
-export type HomepageShortcutId = (typeof homepageShortcutCatalog)[number]["id"];
+export type HomepageShortcut = { id: string; href: string; label: string };
+export type HomepageShortcutId = string;
 export type HomepageAnnouncement = {
   id: string; title: string; body: string; status: "draft" | "published" | "unpublished";
   pinned: boolean; publishedAt: string | null; updatedAt: string;
@@ -30,10 +32,18 @@ export type HomepageAdmin = {
   announcements: HomepageAnnouncement[];
   docs: HomepageDoc[];
   shortcuts: string[];
-  catalog: typeof homepageShortcutCatalog;
+  catalog: HomepageShortcut[];
 };
 
-const shortcutIds = new Set(homepageShortcutCatalog.map(item => item.id));
+const shortcutIds = new Set<string>(homepageShortcutCatalog.map(item => item.id));
+
+export async function liveHomepageShortcutCatalog(): Promise<HomepageShortcut[]> {
+  const templates = await catalogTemplates();
+  return [
+    ...homepageShortcutCatalog,
+    ...templates.filter(item => item.status === "published").map(item => ({ id: "ticket-" + item.id, href: "/tickets/form/" + item.id, label: item.name })),
+  ];
+}
 
 function text(value: unknown, label: string, max: number) {
   if (typeof value !== "string") throw new Error(`请填写${label}`);
@@ -51,10 +61,11 @@ export function normalizeDocUrl(value: unknown) {
   return url.toString();
 }
 
-export function normalizeShortcutIds(value: unknown) {
+export function normalizeShortcutIds(value: unknown, allowed: Iterable<string> = shortcutIds) {
   if (!Array.isArray(value)) throw new Error("常用入口无效");
+  const allowedIds = allowed instanceof Set ? allowed : new Set(allowed);
   const ids = value.map(item => {
-    if (typeof item !== "string" || !shortcutIds.has(item as HomepageShortcutId)) throw new Error("常用入口只能选择平台已有的公开功能");
+    if (typeof item !== "string" || !allowedIds.has(item)) throw new Error("常用入口只能选择平台已有的公开功能");
     return item;
   });
   if (new Set(ids).size !== ids.length) throw new Error("常用入口不能重复");
@@ -62,9 +73,9 @@ export function normalizeShortcutIds(value: unknown) {
   return ids;
 }
 
-export function resolveShortcuts(ids: string[]) {
-  const selected = ids.map(id => homepageShortcutCatalog.find(item => item.id === id)).filter((item): item is (typeof homepageShortcutCatalog)[number] => !!item);
-  return (selected.length ? selected : homepageShortcutCatalog.slice(0, HOMEPAGE_SHORTCUT_LIMIT)).slice(0, HOMEPAGE_SHORTCUT_LIMIT);
+export function resolveShortcuts(ids: string[], catalog: readonly HomepageShortcut[] = homepageShortcutCatalog) {
+  const selected = ids.map(id => catalog.find(item => item.id === id)).filter((item): item is HomepageShortcut => !!item);
+  return (selected.length ? selected : catalog.slice(0, HOMEPAGE_SHORTCUT_LIMIT)).slice(0, HOMEPAGE_SHORTCUT_LIMIT);
 }
 
 export function sortPublicAnnouncements<T extends { pinned: boolean; publishedAt: string | null }>(rows: T[]) {
@@ -87,16 +98,17 @@ function announcementRow(row: { id: string; title: string; body: string; status:
 export async function homepageAdmin(): Promise<HomepageAdmin> {
   await ensureSchema();
   const db = pool();
-  const [announcements, docs, shortcuts] = await Promise.all([
+  const [announcements, docs, shortcuts, catalog] = await Promise.all([
     db.query("SELECT id::text, title, body, status, pinned, published_at, updated_at FROM homepage_announcements ORDER BY pinned DESC, COALESCE(published_at, updated_at) DESC, id DESC"),
     db.query<HomepageDoc>("SELECT id::text, title, url, sort, enabled FROM homepage_docs ORDER BY sort, id"),
     db.query<{ items: string[] }>("SELECT items FROM homepage_shortcuts WHERE id=1"),
+    liveHomepageShortcutCatalog(),
   ]);
   return {
     announcements: announcements.rows.map(announcementRow),
     docs: docs.rows,
     shortcuts: parseShortcutItems(shortcuts.rows[0]?.items),
-    catalog: homepageShortcutCatalog,
+    catalog,
   };
 }
 
@@ -106,7 +118,7 @@ export async function homepagePublic(): Promise<HomepagePublic> {
     announcements: sortPublicAnnouncements(admin.announcements.filter(item => item.status === "published")).slice(0, HOMEPAGE_ANNOUNCEMENT_LIMIT)
       .map(({ id, title, body, pinned, publishedAt }) => ({ id, title, body, pinned, publishedAt })),
     docs: admin.docs.filter(item => item.enabled).map(({ id, title, url }) => ({ id, title, url })),
-    shortcuts: resolveShortcuts(admin.shortcuts),
+    shortcuts: resolveShortcuts(admin.shortcuts, admin.catalog),
   };
 }
 
@@ -175,7 +187,7 @@ export async function moveHomepageDoc(input: Record<string, unknown>) {
 
 export async function saveHomepageShortcuts(input: Record<string, unknown>) {
   await ensureSchema();
-  const items = normalizeShortcutIds(input.items);
+  const items = normalizeShortcutIds(input.items, (await liveHomepageShortcutCatalog()).map(item => item.id));
   await pool().query("UPDATE homepage_shortcuts SET items=$1::jsonb, updated_at=now() WHERE id=1", [JSON.stringify(items)]);
   return homepageAdmin();
 }

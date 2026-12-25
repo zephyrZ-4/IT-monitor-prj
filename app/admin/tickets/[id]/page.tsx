@@ -8,6 +8,7 @@ import { getAdmin } from "@/lib/auth";
 import { ticketDetail } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { ticketTypeLabel } from "@/lib/ticket-types";
+import { ticketTypeLabels } from "@/lib/ticket-catalog";
 import { ticketListFilter, ticketListPage, ticketListQuery } from "@/lib/ticket-list";
 import { approvalBlocksProcessing, approvalStates } from "@/lib/approval-types";
 import { approverAccounts } from "@/lib/approval-settings";
@@ -34,7 +35,7 @@ export default async function TicketPage({ params, searchParams }: {
     approval === "pending" ? approverAccounts() : [],
   ]);
   const actions = { assigned: "分配审批", reassigned: "改派审批", approved: "审批通过", rejected: "审批驳回" };
-  return <Shell title={ticketTypeLabel(ticket.ticket_type)} subtitle="查看申请内容，并在对应源系统完成处理" admin>
+  return <Shell title={ticketTypeLabel(ticket.ticket_type, await ticketTypeLabels())} subtitle="查看申请内容，并在对应源系统完成处理" admin>
     <div className="toolbar" style={{ marginBottom: 17 }}><Link className="btn" href={"/admin/tickets" + ticketListQuery(ticketListFilter(query), ticketListPage(query.page))}>← 返回工单列表</Link></div>
     <div className="card"><div className="card-head"><h2>申请信息</h2><span className="tag warning">{blocked ? approvalStates[approval] : ticket.status}</span></div><div className="card-body"><dl className="detail-list"><div><dt>申请人</dt><dd>{ticket.applicant_name}</dd></div><div><dt>工号</dt><dd>{ticket.employee_id}</dd></div><div><dt>提交时间</dt><dd>{formatDate(ticket.created_at)}</dd></div><div><dt>查询编号</dt><dd>{ticket.tracking_code}</dd></div></dl></div></div>
     <TicketRequestContent result={result} imageBase={`/api/admin/tickets/${id}/images`}/>

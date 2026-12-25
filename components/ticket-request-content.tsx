@@ -6,9 +6,14 @@ type TicketContent = NonNullable<Awaited<ReturnType<typeof ticketDetail>>>;
 export function TicketRequestContent({ result, imageBase }: { result: TicketContent; imageBase: string }) {
   const { ticket, items, applicants, images } = result;
   const details = ticket.details ?? {};
-  const hasItems = ticketTypes[ticket.ticket_type]?.hasItems;
+  const hasItems = ticket.ticket_type in ticketTypes ? ticketTypes[ticket.ticket_type as keyof typeof ticketTypes].hasItems : false;
+  const snapshot = result.snapshot;
+  const formValues = ticket.form_values ?? {};
   return <>
-    {(details.project || details.category || details.account) && <div className="card"><div className="card-head"><h2>工单详情</h2></div><div className="card-body"><dl className="detail-list">
+    {snapshot && <div className="card"><div className="card-head"><h2>申请内容</h2><span className="muted">提交时模板版本 {ticket.template_version}</span></div><div className="card-body"><dl className="detail-list">
+      {snapshot.fields.filter(field => field.type !== "images").map(field => <div key={field.id}><dt>{field.label}</dt><dd className="ticket-description-text">{formValues[field.id] || "—"}</dd></div>)}
+    </dl></div></div>}
+    {(details.project || details.category || details.account) && !snapshot && <div className="card"><div className="card-head"><h2>工单详情</h2></div><div className="card-body"><dl className="detail-list">
       {details.project && <div><dt>所在项目</dt><dd>{details.project}</dd></div>}
       {details.category && <div><dt>问题类型</dt><dd>{details.category}</dd></div>}
       {details.account && <div><dt>集群账户名称</dt><dd>{details.account}</dd></div>}
@@ -16,7 +21,7 @@ export function TicketRequestContent({ result, imageBase }: { result: TicketCont
     {details.applications && <div className="card"><div className="card-head"><h2>账号申请事项</h2><span className="muted">共 {details.applications.length} 项</span></div>
       <div className="table-wrap"><table><thead><tr><th>序号</th><th>姓名</th><th>项目</th><th>实际使用人</th></tr></thead><tbody>{details.applications.map((item, index) => <tr key={index}><td>{index + 1}</td><td>{item.name}</td><td>{item.project}</td><td>{item.actualUser}</td></tr>)}</tbody></table></div>
     </div>}
-    {details.description && <div className="card"><div className="card-head"><h2>详细描述</h2></div><div className="card-body ticket-description-text">{details.description}</div></div>}
+    {details.description && !snapshot && <div className="card"><div className="card-head"><h2>详细描述</h2></div><div className="card-body ticket-description-text">{details.description}</div></div>}
     {images.length > 0 && <div className="card"><div className="card-head"><h2>图片附件</h2><span className="muted">点击图片查看原图</span></div><div className="card-body ticket-image-list">
       {images.map(image => <a className="ticket-image" key={image.id} href={`${imageBase}/${image.id}`} target="_blank" rel="noopener noreferrer"><img src={`${imageBase}/${image.id}`} alt={image.filename}/><span title={image.filename}>{image.filename}</span></a>)}
     </div></div>}

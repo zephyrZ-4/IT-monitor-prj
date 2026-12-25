@@ -1,7 +1,9 @@
 import { ensureSchema, pool } from "@/lib/db";
 import type { ActivityBatch, ActivitySnapshot } from "@/lib/activity";
 import type { VolumeMode } from "@/lib/analytics";
-import { isTicketId, ticketTypesForCategory, type TicketType, type TicketDetails } from "@/lib/ticket-types";
+import { isTicketId, type TicketDetails } from "@/lib/ticket-types";
+import { templateVersionSnapshot, typesForCategory } from "@/lib/ticket-catalog";
+import type { TemplateSnapshot } from "@/lib/ticket-template";
 import type { TicketListFilter } from "@/lib/ticket-list";
 import type { ApprovalState } from "@/lib/approval-types";
 import { ticketDisplayStatus } from "@/lib/approval-schema";
@@ -169,7 +171,10 @@ type TicketRecord = {
   used_uses?: number | null;
   id: string;
   tracking_code: string;
-  ticket_type: TicketType;
+  ticket_type: string;
+  template_id?: string | null;
+  template_version?: number | null;
+  form_values?: Record<string, string>;
   applicant_name: string;
   employee_id: string;
   status: string;
@@ -203,15 +208,15 @@ const itemCount = `CASE WHEN t.ticket_type='cluster-account' THEN jsonb_array_le
 
 const ticketListWhere = `($1='' OR ${ticketDisplayStatus}=$1) AND ($2::text[] IS NULL OR t.ticket_type=ANY($2::text[]))`;
 
-function ticketListValues({ status, type, category }: TicketListFilter) {
-  const types = type ? [type] : category ? ticketTypesForCategory(category).map(([key]) => key) : null;
+async function ticketListValues({ status, type, category }: TicketListFilter) {
+  const types = type ? [type] : category ? await typesForCategory(category) : null;
   return [status, types] as const;
 }
 
 export async function tickets(filter: TicketListFilter, requestedPage = 1) {
   await ensureSchema();
   const pageSize = 20;
-  const values = ticketListValues(filter);
+  const values = await ticketListValues(filter);
   const count = await pool().query<{ total: number }>(`SELECT count(*)::int AS total FROM tickets t WHERE ${ticketListWhere}`, [...values]);
   const total = count.rows[0].total;
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -228,7 +233,7 @@ export async function tickets(filter: TicketListFilter, requestedPage = 1) {
 
 export async function ticketExportRecords(filter: TicketListFilter, sheets: { items: boolean; applicants: boolean }) {
   await ensureSchema();
-  const values = [...ticketListValues(filter)];
+  const values = [...await ticketListValues(filter)];
   const rows = await pool().query<Omit<TicketRecord, "id"> & { item_count: number; applicant_count: number | null; image_names: string | null }>(
     `SELECT t.tracking_code,t.ticket_type,t.created_at,t.applicant_name,t.employee_id,${ticketDisplayStatus} AS status,t.admin_note,t.details,${itemCount},${applicantCount},
       (SELECT string_agg(filename,', ' ORDER BY position) FROM ticket_images WHERE ticket_id=t.id) AS image_names
@@ -267,7 +272,7 @@ export async function ticketDetail(id: string, approverId?: string) {
   await ensureSchema();
   const ticket = approverId
     ? await pool().query<TicketRecord>(`SELECT t.id,t.ticket_type,t.applicant_name,t.employee_id,t.created_at,t.details,t.status,
-        t.approval_state,t.approval_name,t.approval_note,t.approval_decided_at
+        t.approval_state,t.approval_name,t.approval_note,t.approval_decided_at,t.template_id,t.template_version,t.form_values
         FROM tickets t WHERE t.id=$1 AND t.approval_approver_id=$2`, [id, approverId])
     : await pool().query<TicketRecord>("SELECT t.*, k.code AS access_key,k.total_uses,k.used_uses FROM tickets t LEFT JOIN opinion_keys k ON k.ticket_id=t.id WHERE t.id=$1", [id]);
   if (!ticket.rowCount) return null;
@@ -277,8 +282,9 @@ export async function ticketDetail(id: string, approverId?: string) {
     const extra = await pool().query<TicketApplicantRecord>(
       "SELECT position,applicant_name,employee_id FROM ticket_additional_applicants WHERE ticket_id=$1 ORDER BY position", [id],
     );
-    return { ticket: record, items: [], applicants: [{ position: 1, applicant_name: record.applicant_name, employee_id: record.employee_id }, ...extra.rows], images };
+    return { ticket: record, items: [], applicants: [{ position: 1, applicant_name: record.applicant_name, employee_id: record.employee_id }, ...extra.rows], images, snapshot: null as TemplateSnapshot | null };
   }
   const items = await pool().query<TicketItemRecord>("SELECT * FROM ticket_items WHERE ticket_id=$1 ORDER BY position", [id]);
-  return { ticket: record, items: items.rows, applicants: [], images };
+  const snapshot = record.template_id && record.template_version ? await templateVersionSnapshot(record.template_id, record.template_version) : null;
+  return { ticket: record, items: items.rows, applicants: [], images, snapshot };
 }

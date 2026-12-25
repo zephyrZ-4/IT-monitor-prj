@@ -3,16 +3,22 @@
 import { useState } from "react";
 import { formatDate } from "@/lib/format";
 import { approvalBlocksProcessing, approvalStates, type ApprovalState } from "@/lib/approval-types";
-import { isTicketType, ticketTypes, ticketCategoryEntries, ticketTypesForCategory, ticketTypeLabel, type TicketType, type TicketCategory } from "@/lib/ticket-types";
+import { isTicketType, isTemplateId, ticketTypes, ticketCategoryEntries, ticketTypesForCategory, ticketTypeLabel } from "@/lib/ticket-types";
+import type { lookupTicketTypes } from "@/lib/ticket-catalog";
 
-type TicketResult = { ticket_type: TicketType; status: string; created_at: string; updated_at: string; admin_note: string; approval_state: ApprovalState; approval_note: string; approval_decided_at?: string; access_key?: string; remaining?: number; total_uses?: number; key_expires_at?: string; key_state?: string };
-type SummaryRow = { created_at: string; ticket_type: TicketType; status: string };
-type SubmittedQuery = { type: TicketType; trackingCode: string; employeeId: string };
+type LookupCatalog = Awaited<ReturnType<typeof lookupTicketTypes>>;
+type TicketResult = { ticket_type: string; status: string; created_at: string; updated_at: string; admin_note: string; approval_state: ApprovalState; approval_note: string; approval_decided_at?: string; access_key?: string; remaining?: number; total_uses?: number; key_expires_at?: string; key_state?: string };
+type SummaryRow = { created_at: string; ticket_type: string; status: string };
+type SubmittedQuery = { type: string; trackingCode: string; employeeId: string };
 
-export function TicketLookup({ initialType }: { initialType: TicketType }) {
-  const [type, setType] = useState<TicketType>(initialType);
-  const category = ticketTypes[type].category;
-  const availableTypes = ticketTypesForCategory(category);
+export function TicketLookup({ initialType, catalog }: { initialType: string; catalog?: LookupCatalog }) {
+  const [type, setType] = useState(initialType);
+  const types = catalog?.types ?? ticketCategoryEntries.flatMap(([category]) => ticketTypesForCategory(category).map(([id, entry]) => ({ id, label: entry.label, category, legacy: entry.legacy })));
+  const categories = catalog?.categories ?? ticketCategoryEntries.map(([id, entry]) => ({ id, label: entry.label, icon: entry.icon, sort: 0, enabled: true, builtin: true }));
+  const current = types.find(item => item.id === type);
+  const category = current?.category ?? (isTicketType(type) ? ticketTypes[type].category : categories[0]?.id ?? "cluster");
+  const availableTypes = types.filter(item => item.category === category);
+  const labels = Object.fromEntries(types.map(item => [item.id, (categories.find(entry => entry.id === item.category)?.label ?? item.category) + " · " + item.label]));
   const [trackingCode, setTrackingCode] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [result, setResult] = useState<TicketResult | null>(null);
@@ -87,13 +93,14 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
       <div className="card-head"><h2>查询工单</h2></div>
       <div className="card-body"><form onSubmit={search} className="toolbar ticket-query">
         <label className="field"><span>工单大类</span><select className="select" name="category" value={category} disabled={busy} onChange={event => {
-          const nextCategory = event.target.value as TicketCategory;
-          setType(ticketTypesForCategory(nextCategory)[0][0]);
+          const nextCategory = event.target.value;
+          const nextType = types.find(item => item.category === nextCategory)?.id;
+          if (nextType) setType(nextType);
           clearResults();
-        }}>{ticketCategoryEntries.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
+        }}>{categories.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</select></label>
         <label className="field"><span>工单类型</span><select className="select" name="type" value={type} disabled={busy} onChange={event => {
-          if (isTicketType(event.target.value)) { setType(event.target.value); clearResults(); }
-        }}>{availableTypes.map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
+          if (isTicketType(event.target.value) || isTemplateId(event.target.value)) { setType(event.target.value); clearResults(); }
+        }}>{availableTypes.map(entry => <option key={entry.id} value={entry.id}>{entry.label}{entry.legacy ? "（历史）" : ""}</option>)}</select></label>
         <label className="field"><span>查询编号（选填）</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); clearResults(); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy}/></label>
         <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); clearResults(); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
         <button className="btn primary" disabled={busy}>{busy ? "查询中…" : "查询"}</button>
@@ -106,7 +113,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         <thead><tr><th>提交时间</th><th>工单类型</th><th>处理状态</th></tr></thead>
         <tbody>{rows.map((row, index) => <tr key={`${row.created_at}-${index}`}>
           <td>{formatDate(row.created_at)}</td>
-          <td>{ticketTypeLabel(row.ticket_type)}</td>
+          <td>{ticketTypeLabel(row.ticket_type, labels)}</td>
           <td><span className={`tag ${["已驳回", "审批驳回"].includes(row.status) ? "danger" : ["待处理", "待审批"].includes(row.status) ? "warning" : ""}`}>{row.status}</span></td>
         </tr>)}</tbody>
       </table>{rows.length === 0 && <div className="empty">未找到符合条件的工单</div>}</div>
@@ -119,7 +126,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
       </nav>}
     </div>}
     {result && <div className="card">
-      <div className="card-head"><h2>处理结果 · {ticketTypeLabel(result.ticket_type)}</h2><span className="tag">{result.status}</span></div>
+      <div className="card-head"><h2>处理结果 · {ticketTypeLabel(result.ticket_type, labels)}</h2><span className="tag">{result.status}</span></div>
       <div className="card-body"><dl className="detail-list">
         <div><dt>提交时间</dt><dd>{formatDate(result.created_at)}</dd></div>
         <div><dt>处理进度</dt><dd>{approvalBlocksProcessing(result.approval_state) ? "尚未进入处理" : result.status}</dd></div>
@@ -129,7 +136,7 @@ export function TicketLookup({ initialType }: { initialType: TicketType }) {
         {result.approval_decided_at && <div><dt>审批时间</dt><dd>{formatDate(result.approval_decided_at)}</dd></div>}
         {result.approval_note && <div><dt>审批意见</dt><dd className="ticket-description-text">{result.approval_note}</dd></div>}
         {result.access_key&&<><div><dt>意见填写密钥</dt><dd><strong style={{letterSpacing:3}}>{result.access_key}</strong></dd></div><div><dt>密钥状态</dt><dd>{result.key_state}</dd></div><div><dt>到期时间（北京）</dt><dd>{result.key_expires_at?formatDate(result.key_expires_at):"未记录"}</dd></div><div><dt>剩余次数</dt><dd>{result.remaining} / {result.total_uses}</dd></div></>}
-      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。每个任务首次写入并核验成功扣一次。":ticketTypes[result.ticket_type]?.hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
+      </dl><p className="muted">{result.ticket_type==="opinion-access"?"批准后可在 Polarion数据 → 意见填写中使用密钥。每个任务首次写入并核验成功扣一次。":isTicketType(result.ticket_type) && ticketTypes[result.ticket_type].hasItems ? "集群数据以管理员下一次导入的源系统文件为准。" : isTemplateId(result.ticket_type) ? "请留意工单状态和备注。" : "Polarion 账号由管理员处理，请留意工单状态和备注。"}</p></div>
     </div>}
   </>;
 }

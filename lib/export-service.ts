@@ -7,7 +7,8 @@ import { enrichUsers, metrics, type AnalysisRow } from "@/lib/analytics";
 import { dashboard, ticketExportRecords, userDetail, type Batch, type UserView } from "@/lib/data";
 import { exportColumnLabel, exportDefinition, exportViews, type ExportUnit, type ExportView } from "@/lib/export-schema";
 import { formatDate, utilization } from "@/lib/format";
-import { isTicketType, ticketCategories, ticketTypeLabel } from "@/lib/ticket-types";
+import { isTemplateId, isTicketType, ticketTypeLabel } from "@/lib/ticket-types";
+import { catalogCategories, ticketTypeLabels } from "@/lib/ticket-catalog";
 import { ticketListFilter } from "@/lib/ticket-list";
 import { platformConfig } from "@/lib/platform-config";
 
@@ -24,7 +25,7 @@ export function parseExportRequest(body: unknown) {
   const input = isObject(body.query) ? body.query : {};
   const query: AnalysisQuery = Object.fromEntries(supportedQuery.flatMap(key => typeof input[key] === "string" ? [[key, input[key].slice(0, 200)]] : []));
   const type = queryValue(query, "type");
-  if (view === "tickets" && type && !isTicketType(type)) throw new ExportError("请选择有效的工单类型");
+  if (view === "tickets" && type && !isTicketType(type) && !isTemplateId(type)) throw new ExportError("请选择有效的工单类型");
   const definition = exportDefinition(view, type);
   const unit: ExportUnit = body.unit === "TB" ? "TB" : "GB";
   let accounts: Set<string> | null = null;
@@ -96,9 +97,11 @@ async function exportData(request: Request) {
     const filter = ticketListFilter(query);
     const { category, type, status } = filter;
     const data = await ticketExportRecords(filter, { items: wants("items"), applicants: wants("applicants") });
-    notes.push(["工单大类", category ? ticketCategories[category].label : "全部"], ["工单类型", type ? ticketTypeLabel(type) : "全部"], ["工单状态", status || "全部"]);
-    if (wants("tickets")) rows.tickets = data.rows.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), date: formatDate(row.created_at), applicant: row.applicant_name, employee: row.employee_id, status: row.status, count: row.ticket_type !== "polarion-user" ? row.item_count : null, applicantCount: row.applicant_count, project: row.details.project ?? null, category: row.details.category ?? null, account: row.details.account ?? null, description: row.details.description ?? null, approver: row.details.approver ?? null, images: row.image_names, note: row.admin_note }));
-    if (wants("items")) rows.items = data.items.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type), position: row.position, account: row.account, field: row.field, volume: row.volume, requested: row.requested_value, reason: row.reason, name: row.name, project: row.project, actualUser: row.actual_user }));
+    const labels = await ticketTypeLabels();
+    const categoryLabel = category ? (await catalogCategories()).find(item => item.id === category)?.label ?? category : "全部";
+    notes.push(["工单大类", categoryLabel], ["工单类型", type ? ticketTypeLabel(type, labels) : "全部"], ["工单状态", status || "全部"]);
+    if (wants("tickets")) rows.tickets = data.rows.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type, labels), date: formatDate(row.created_at), applicant: row.applicant_name, employee: row.employee_id, status: row.status, count: row.ticket_type !== "polarion-user" ? row.item_count : null, applicantCount: row.applicant_count, project: row.details.project ?? null, category: row.details.category ?? null, account: row.details.account ?? null, description: row.details.description ?? null, approver: row.details.approver ?? null, images: row.image_names, note: row.admin_note }));
+    if (wants("items")) rows.items = data.items.map(row => ({ code: row.tracking_code, type: ticketTypeLabel(row.ticket_type, labels), position: row.position, account: row.account, field: row.field, volume: row.volume, requested: row.requested_value, reason: row.reason, name: row.name, project: row.project, actualUser: row.actual_user }));
     if (wants("applicants")) rows.applicants = data.applicants.map(row => ({ code: row.tracking_code, position: row.position, applicant: row.applicant_name, employee: row.employee_id }));
   } else if (view === "activity") {
     const data = await loadActivity(query), f = data.filters;

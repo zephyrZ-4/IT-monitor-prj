@@ -13,6 +13,8 @@ export const ticketMenuGroups = ticketCategoryEntries.map(([id, category]) => ({
   links: ticketTypesForCategory(id).filter(([, entry]) => !entry.legacy).map(([, { href, label, icon }]) => ({ href, label, icon })),
 }));
 
+export type TicketMenuGroup = { id: string; label: string; icon: string; links: { href: string; label: string; icon: string }[] };
+
 export const polarionSections = [
   { href: "/polarion/procedure", label: "验证规程", icon: "▤" },
   { href: "/polarion/opinions", label: "意见填写", icon: "✎" },

@@ -8,7 +8,7 @@ import type { MailRecord } from "@/lib/mail-queue";
 import { mailEvents, mailStates } from "@/lib/mail-types";
 import { ticketTypeLabel } from "@/lib/ticket-types";
 
-export function MailRecords({ rows, page, hasNext }: { rows: MailRecord[]; page: number; hasNext: boolean }) {
+export function MailRecords({ rows, page, hasNext, labels }: { rows: MailRecord[]; page: number; hasNext: boolean; labels?: Record<string, string> }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -33,7 +33,7 @@ export function MailRecords({ rows, page, hasNext }: { rows: MailRecord[]; page:
     <div className="table-wrap"><table><thead><tr><th>更新时间</th><th>工单</th><th>通知类型</th><th>收件人</th><th>状态</th><th>OA 邮件 ID / 说明</th><th>操作</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id}>
         <td>{formatDate(row.updated_at)}</td>
-        <td><Link className="link" href={`/admin/tickets/${row.ticket_id}`} title={row.subject}>{ticketTypeLabel(row.ticket_type)}</Link></td>
+        <td><Link className="link" href={`/admin/tickets/${row.ticket_id}`} title={row.subject}>{ticketTypeLabel(row.ticket_type, labels)}</Link></td>
         <td>{mailEvents[row.event]}</td><td>{row.recipient_name || "未指定"}</td>
         <td><span className={`tag ${row.state === "failed" ? "danger" : row.state === "uncertain" ? "warning" : row.state === "sent" ? "" : "info"}`}>{mailStates[row.state]}</span></td>
         <td className="ticket-mail-result">{row.oa_mail_id || row.error || "—"}</td>

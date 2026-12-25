@@ -47,7 +47,20 @@ export function isTicketType(value: unknown): value is TicketType {
   return typeof value === "string" && Object.hasOwn(ticketTypes, value);
 }
 
-export function ticketTypeLabel(value: unknown): string {
+export function isTemplateId(value: unknown): value is `tpl_${string}` {
+  return typeof value === "string" && /^tpl_[a-f0-9]{12}$/.test(value);
+}
+
+export function isCategoryId(value: unknown): value is string {
+  return typeof value === "string" && (Object.hasOwn(ticketCategories, value) || /^cat_[a-f0-9]{12}$/.test(value));
+}
+
+export function isConfigurableTicketType(value: unknown): value is string {
+  return isTemplateId(value) || (isTicketType(value) && !ticketTypes[value].legacy);
+}
+
+export function ticketTypeLabel(value: unknown, labels?: Record<string, string>): string {
+  if (typeof value === "string" && labels?.[value]) return labels[value];
   if (!isTicketType(value)) return "未知工单类型";
   const entry = ticketTypes[value];
   return ticketCategories[entry.category].label + " · " + entry.label;

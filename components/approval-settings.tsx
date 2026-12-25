@@ -3,14 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APPROVER_PASSWORD_MAX_LENGTH, APPROVER_PASSWORD_MIN_LENGTH, approvalModes, isApprovalMode, type ApprovalPolicy, type ApproverAccount } from "@/lib/approval-types";
-import { ticketCategoryEntries, ticketTypesForCategory, type TicketType } from "@/lib/ticket-types";
+import { ActiveTicketTypeOptions, type TicketTypeOption } from "@/components/active-ticket-type-options";
 
 async function saveSettings(method: "PUT" | "POST", body: unknown) {
   const response = await fetch("/api/admin/approvals", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error((await response.json()).error ?? "保存失败");
 }
 
-export function ApprovalPolicyForm({ type, initialPolicy, accounts }: { type: TicketType; initialPolicy: ApprovalPolicy; accounts: ApproverAccount[] }) {
+export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions }: { type: string; initialPolicy: ApprovalPolicy; accounts: ApproverAccount[]; typeOptions?: TicketTypeOption[] }) {
   const router = useRouter();
   const [policy, setPolicy] = useState(initialPolicy);
   const [name, setName] = useState("");
@@ -55,9 +55,7 @@ export function ApprovalPolicyForm({ type, initialPolicy, accounts }: { type: Ti
         <fieldset className="ticket-applicants" disabled={busy}>
           <div className="field-grid">
             <label className="field"><span>工单类型</span><select className="select" value={type} onChange={event => router.replace(`/admin/approvals?type=${event.target.value}`)}>
-              {ticketCategoryEntries.map(([category, group]) => <optgroup key={category} label={group.label}>
-                {ticketTypesForCategory(category).filter(([, entry]) => !entry.legacy).map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}
-              </optgroup>)}
+              <ActiveTicketTypeOptions options={typeOptions}/>
             </select></label>
             <label className="field"><span>审批模式</span><select className="select" value={policy.mode} onChange={event => {
               const mode = event.target.value;

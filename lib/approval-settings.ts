@@ -2,7 +2,6 @@ import type { PoolClient } from "pg";
 import { ensureSchema, pool } from "@/lib/db";
 import { hashApproverPassword } from "@/lib/approver-auth";
 import { APPROVER_PASSWORD_MAX_LENGTH, APPROVER_PASSWORD_MIN_LENGTH, isApprovalMode, isApproverId, type ApprovalPolicy, type ApproverAccount, type PublicApproval } from "@/lib/approval-types";
-import type { TicketType } from "@/lib/ticket-types";
 
 // Serialize changes to eligibility with submissions and reassignments.
 export async function lockApprovalSettings(db: PoolClient, shared = false) {
@@ -14,19 +13,19 @@ export async function approverAccounts(db: PoolClient | ReturnType<typeof pool> 
   return result.rows;
 }
 
-async function legacyApprovalPolicy(db: PoolClient | ReturnType<typeof pool>, type: TicketType): Promise<ApprovalPolicy> {
+async function legacyApprovalPolicy(db: PoolClient | ReturnType<typeof pool>, type: string): Promise<ApprovalPolicy> {
   if (type !== "cluster-adjustment") return { mode: "none", offlineNames: [], approverIds: [] };
   const result = await db.query<{ names: string[] }>("SELECT options->'clusterApprovers' AS names FROM ticket_settings WHERE id=1");
   return { mode: "offline", offlineNames: result.rows[0]?.names ?? [], approverIds: [] };
 }
 
-export async function approvalPolicy(db: PoolClient | ReturnType<typeof pool>, type: TicketType): Promise<ApprovalPolicy> {
+export async function approvalPolicy(db: PoolClient | ReturnType<typeof pool>, type: string): Promise<ApprovalPolicy> {
   const result = await db.query<ApprovalPolicy>(`SELECT mode, offline_names AS "offlineNames", approver_ids::text[] AS "approverIds"
     FROM ticket_approval_policies WHERE ticket_type=$1`, [type]);
   return result.rows[0] ?? await legacyApprovalPolicy(db, type);
 }
 
-export async function approvalOptions(db: PoolClient | ReturnType<typeof pool>, type: TicketType): Promise<PublicApproval> {
+export async function approvalOptions(db: PoolClient | ReturnType<typeof pool>, type: string): Promise<PublicApproval> {
   const { mode, offlineNames, approverIds } = await approvalPolicy(db, type);
   if (mode === "none") return { mode, options: [] };
   if (mode === "offline") return { mode, options: offlineNames.map(name => ({ value: name, name })) };
@@ -36,7 +35,7 @@ export async function approvalOptions(db: PoolClient | ReturnType<typeof pool>, 
   return { mode, options: result.rows };
 }
 
-export async function publicApproval(type: TicketType) {
+export async function publicApproval(type: string) {
   await ensureSchema();
   return approvalOptions(pool(), type);
 }
@@ -61,7 +60,7 @@ export function validateApprovalPolicy(value: unknown): ApprovalPolicy {
   return policy;
 }
 
-export async function saveApprovalPolicy(type: TicketType, raw: unknown) {
+export async function saveApprovalPolicy(type: string, raw: unknown) {
   const policy = validateApprovalPolicy(raw);
   await ensureSchema();
   const db = await pool().connect();
