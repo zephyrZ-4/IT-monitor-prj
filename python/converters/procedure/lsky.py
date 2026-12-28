@@ -113,8 +113,8 @@ def upload_table_document_images(source: Path, document, client: LskyClient | No
     placements = [
         placement
         for group in document.groups
-        for row in group.detail_rows
-        for placement in row.image_placements
+        for collection in [group.note_images, *(row.image_placements for row in group.detail_rows)]
+        for placement in collection
     ]
     used_parts = list(dict.fromkeys(placement.media_part for placement in placements))
     if not used_parts:

@@ -33,7 +33,19 @@ def write_table_xlsx(document: TableConversionDocument, destination: Path) -> No
     for detail in document.detail_headers:
         widths[document.headers.index(detail)] = 62
     if document.include_images:
+        # Keep the existing image column before newly extracted notes.
+        note_fields = {"验证步骤附注", "合格判据附注", "实际结果附注"}
+        headers = [h for h in document.headers if h not in note_fields] + ["图片配置"] + [
+            h for h in document.headers if h in note_fields
+        ]
+        widths = [48 if h == "图片配置" else widths[document.headers.index(h)] for h in headers]
+    has_note_images = document.include_images and any(group.note_images for group in document.groups)
+    if has_note_images:
+        headers.append("附注图片配置")
         widths.append(48)
+    for index, header in enumerate(headers):
+        if header.endswith("附注"):
+            widths[index] = 62
 
     workbook = Workbook()
     sheet = workbook.active
@@ -65,9 +77,14 @@ def write_table_xlsx(document: TableConversionDocument, destination: Path) -> No
     row_number = 2
     for group in document.groups:
         start_row = row_number
+        if has_note_images and group.note_images:
+            payload = json.dumps([p.excel_dict() for p in group.note_images], ensure_ascii=False, separators=(",", ":"))
+            _write_text(sheet, start_row, len(headers), payload)
         for detail_row in group.detail_rows:
             values = {**group.base_values, **detail_row.values}
-            for column, header in enumerate(document.headers, 1):
+            for column, header in enumerate(headers, 1):
+                if header not in document.headers:
+                    continue
                 if row_number == start_row or header in document.detail_headers:
                     _write_text(sheet, row_number, column, values.get(header, ""))
             if document.include_images and detail_row.image_placements:
@@ -78,15 +95,17 @@ def write_table_xlsx(document: TableConversionDocument, destination: Path) -> No
                 )
                 if len(payload) > 32767:
                     raise ExcelWriteError("IMAGE_CONFIG_TOO_LARGE", f"{group.key} 第 {detail_row.key} 行的图片配置超过 Excel 单元格上限。")
-                sheet.cell(row_number, len(headers), payload)
+                sheet.cell(row_number, headers.index("图片配置") + 1, payload)
             detail_texts = [detail_row.values.get(header, "") for header in document.detail_headers]
             estimated = max(_line_estimate(text, 62) for text in detail_texts)
             sheet.row_dimensions[row_number].height = min(240, max(28, estimated * 16))
             row_number += 1
         end_row = row_number - 1
         if end_row > start_row:
-            for column, header in enumerate(document.headers, 1):
-                if header not in document.detail_headers:
+            if has_note_images:
+                sheet.merge_cells(start_row=start_row, start_column=len(headers), end_row=end_row, end_column=len(headers))
+            for column, header in enumerate(headers, 1):
+                if header in document.headers and header not in document.detail_headers:
                     sheet.merge_cells(start_row=start_row, start_column=column, end_row=end_row, end_column=column)
 
     for cells in sheet.iter_rows(min_row=2, max_row=max(2, row_number - 1), min_col=1, max_col=len(headers)):

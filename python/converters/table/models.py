@@ -19,6 +19,7 @@ class TableGroup:
     name: str
     base_values: dict[str, str]
     detail_rows: list[TableDetailRow]
+    note_images: list[ImagePlacement] = field(default_factory=list)
 
 
 @dataclass
@@ -39,9 +40,8 @@ class TableConversionDocument:
     @property
     def image_placement_count(self) -> int:
         return sum(
-            len(row.image_placements)
+            len(group.note_images) + sum(len(row.image_placements) for row in group.detail_rows)
             for group in self.groups
-            for row in group.detail_rows
         )
 
     def public_result(self, status: str) -> dict[str, Any]:
@@ -89,6 +89,7 @@ class TableConversionDocument:
                 name=group_payload["name"],
                 base_values=dict(group_payload["base_values"]),
                 detail_rows=rows,
+                note_images=[ImagePlacement(**p) for p in group_payload.get("note_images", [])],
             ))
         return cls(
             source_file_name=payload["source_file_name"],
