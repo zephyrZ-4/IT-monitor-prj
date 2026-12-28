@@ -4,12 +4,13 @@ import re
 import shutil
 import uuid
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from docx.oxml.ns import qn
 
 from python.converters.procedure.models import ImagePlacement, ParseWarning
+from python.converters.procedure.parser import NOTE_PATTERN
 
 from .models import TableConversionDocument, TableDetailRow, TableGroup
 from .word import open_word_document
@@ -39,6 +40,7 @@ class CellItem:
     is_heading: bool = False
     marker_kind: str | None = None
     number_is_explicit: bool = False
+    media_lines: list[int] | None = None
 
 
 def _cell_items(cell) -> list[CellItem]:
@@ -46,7 +48,13 @@ def _cell_items(cell) -> list[CellItem]:
     counters = {}
     for index, paragraph in enumerate(cell.paragraphs, 1):
         media_parts: list[str] = []
-        for node in paragraph._p.iter(qn("a:blip")):
+        media_lines = []
+        line_index = 0
+        for node in paragraph._p.iter(qn("a:blip"), qn("w:br"), qn("w:cr")):
+            if node.tag != qn("a:blip"):
+                if node.get(qn("w:type"), "textWrapping") == "textWrapping":
+                    line_index += 1
+                continue
             relationship_id = node.get(qn("r:embed"))
             relationship = cell.part.rels.get(relationship_id) if relationship_id else None
             if relationship is None or relationship.is_external:
@@ -54,7 +62,11 @@ def _cell_items(cell) -> list[CellItem]:
             media_part = str(relationship.target_part.partname).lstrip("/")
             if media_part.startswith("word/media/"):
                 media_parts.append(media_part)
-        text = paragraph.text.replace("\r", "").strip()
+                media_lines.append(line_index)
+        raw = paragraph.text.replace("\r", "")
+        text = raw.strip()
+        leading = raw[:len(raw) - len(raw.lstrip())].count("\n")
+        media_lines = [min(text.count("\n"), max(0, line - leading)) for line in media_lines]
         match = NUMBER.match(text)
         number = tuple(int(part) for part in match.group(1).replace("．", ".").split(".")) if match else None
         if number is None:
@@ -69,6 +81,7 @@ def _cell_items(cell) -> list[CellItem]:
             is_heading,
             automatic_marker_kind(paragraph),
             number_is_explicit=match is not None,
+            media_lines=media_lines,
         ))
     stitch_independent_lists(cell.paragraphs, result)
     return result
@@ -282,6 +295,51 @@ def _validated_tables(document, expected_headers: list[str]) -> list[tuple[dict[
     return matches
 
 
+def _note_lines(item):
+    lines = item.text.split("\n")
+    if len(lines) == 1 or not any(NOTE_PATTERN.match(line) for line in lines):
+        yield item
+        return
+    for i, line in enumerate(lines):
+        media = [part for part, index in zip(item.media_parts, item.media_lines or [0] * len(item.media_parts)) if index == i]
+        if i == 0:
+            yield replace(item, text=line.strip(), media_parts=media)
+        else:
+            match = NUMBER.match(line)
+            number = tuple(map(int, match[1].replace("．", ".").split("."))) if match else None
+            yield CellItem(line.strip(), media, item.paragraph_index, number, number_is_explicit=bool(match))
+
+
+def _extract_notes(items, key, area, include_images):
+    body, notes, images = [], [], []
+    current = None
+    for item in (line for source in items for line in _note_lines(source)):
+        if NOTE_PATTERN.match(item.text):
+            current = []
+            notes.append(current)
+            order = 0
+        elif item.text and (item.number or re.match(r"^(?:[a-zA-Z]|[ivxlcdm]+)[)）]\s*", item.text)):
+            current = None
+        if current is None:
+            body.append(item)
+            continue
+        if item.text:
+            current.append(item.text)
+        if include_images:
+            for image in _placements(item.media_parts, key, key, area, "", item.paragraph_index, current[-1]):
+                order += 1
+                image.note_index = len(notes)
+                image.after_text_index = len(current)
+                image.image_order = order
+                images.append(image)
+    return body, "\n\n".join("\n".join(note) for note in notes), images
+
+
+def _add_note(base, field, text):
+    if text:
+        base[field] = "\n\n".join(filter(None, (base.get(field), text)))
+
+
 def _procedure_groups(
     document, include_images: bool, compatibility_warnings: list[ParseWarning], *, separate_thought: bool,
 ) -> list[TableGroup]:
@@ -290,10 +348,15 @@ def _procedure_groups(
     for values, items in _validated_tables(document, PROCEDURE_HEADERS):
         key = values["验证规程ID"]
         detected: list[tuple[str, str]] = []
-        results = group_items(items["期望结果"], detected, "期望结果")
+        result_items, result_note, result_images = _extract_notes(items["期望结果"], key, "criterion_note", include_images)
+        step_items, step_note, step_images = _extract_notes(items["验证步骤"], key, "step_note", include_images)
+        results = group_items(result_items, detected, "期望结果")
         steps, thought = _split_step_blocks(
-            items["验证步骤"], detected, "验证步骤", separate_thought=separate_thought,
+            step_items, detected, "验证步骤", separate_thought=separate_thought,
         )
+        if not steps:
+            warnings.append(ParseWarning("STEP_EMPTY", "未解析到验证步骤，请检查附注的位置。", key))
+            continue
         if len(steps) != len(results):
             compatibility_warnings.append(ParseWarning(
                 "RESULT_COUNT_MISMATCH_CONTINUED",
@@ -363,7 +426,9 @@ def _procedure_groups(
             ParseWarning("NUMBERING_FORMAT_NORMALIZED", message, key, source_text)
             for message, source_text in detected
         )
-        groups.append(TableGroup(key, key, base, rows))
+        _add_note(base, "验证步骤附注", step_note)
+        _add_note(base, "合格判据附注", result_note)
+        groups.append(TableGroup(key, key, base, rows, step_images + result_images))
     if warnings:
         raise TableParseStopped(warnings)
     return groups
@@ -375,7 +440,7 @@ def _report_groups(document, include_images: bool, compatibility_warnings: list[
     for values, items in _validated_tables(document, REPORT_HEADERS):
         key = values["验证结果ID"]
         detected: list[tuple[str, str]] = []
-        result_items = items["实际结果"]
+        result_items, note, note_images = _extract_notes(items["实际结果"], key, "actual_result_note", include_images)
         if include_images:
             for item in result_items:
                 if item.text:
@@ -408,7 +473,8 @@ def _report_groups(document, include_images: bool, compatibility_warnings: list[
             header: value for header, value in values.items()
             if header != "实际结果" and (version_one or header in REPORT_HEADERS)
         }
-        groups.append(TableGroup(key, key, base, rows))
+        _add_note(base, "实际结果附注", note)
+        groups.append(TableGroup(key, key, base, rows, note_images))
     if warnings:
         raise TableParseStopped(warnings)
     return groups
@@ -429,6 +495,8 @@ def parse_table_document(path: Path, kind: str, include_images: bool = False) ->
     else:
         raise ValueError("未知的表格转换类型。")
     output_headers = list(dict.fromkeys([*headers, *(header for group in groups for header in group.base_values)]))
+    if include_images and "附注图片配置" in output_headers:
+        raise TableParseStopped([ParseWarning("RESERVED_FIELD_NAME", "“附注图片配置”是系统生成的列，请改用其他自定义字段名。")])
     if include_images and "图片配置" in output_headers:
         raise TableParseStopped([ParseWarning("RESERVED_FIELD_NAME", "“图片配置”是系统生成的列，请改用其他自定义字段名。")])
     return TableConversionDocument(path.name, kind, output_headers, detail_headers, groups, include_images, warnings=compatibility_warnings)

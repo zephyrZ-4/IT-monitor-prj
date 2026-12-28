@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.6
+VERSION=0.6.7
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -198,8 +198,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-066.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-066\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-067.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-067\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -222,7 +222,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-066-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-067-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys
@@ -260,7 +260,14 @@ printf 'Previous Web image restored. Database and encryption key retained. Proje
 PY
 STAGE='loading the Web image'
 printf 'Loading Web image %s...\n' "$IMAGE"
-docker load -i "$ARCHIVE"
+if ! docker load -i "$ARCHIVE" 2>"$BACKUP/load.stderr"; then
+ cat "$BACKUP/load.stderr" >&2
+ grep -Eiq 'connection reset by peer|broken pipe|unexpected EOF' "$BACKUP/load.stderr" || die 'Image load failed before Web replacement'
+ printf 'Docker connection interrupted. Checking daemon and retrying with decompressed input once.\n' >&2
+ sleep 3
+ docker info >/dev/null || die 'Docker daemon unavailable. Check Docker logs before retrying'
+ gzip -dc "$ARCHIVE" | docker load || die 'Image retry failed. Check Docker logs and free space. Original Web retained'
+fi
 [[ $(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]] || die 'The archive does not contain a linux/amd64 image'
 [[ $(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$RELEASE_COMMIT" ]] || die 'Loaded image revision does not match the release'
 STAGE='testing the Node runtime before replacing Web'
@@ -302,6 +309,12 @@ import json,sys
 from pathlib import Path
 b=Path(sys.argv[1]);old=json.loads((b/'web-before.json').read_text())[0];new=json.loads((b/'web-after.json').read_text())[0]
 if old['HostConfig'].get('PortBindings')!=new['HostConfig'].get('PortBindings'):raise SystemExit('Original Web port bindings changed')
+def settings(container):
+ return dict(entry.split('=',1) for entry in container['Config']['Env'] if '=' in entry)
+previous,current=settings(old),settings(new)
+for key in ('LSKY_BASE_URL','LSKY_API_TOKEN','LSKY_UPLOAD_TIMEOUT_MS'):
+ if previous.get(key) and previous[key]!=current.get(key):
+  raise SystemExit('Existing image service setting changed: '+key)
 before=json.loads((b/'db-before.json').read_text())[0];after=json.loads((b/'db-after.json').read_text())[0]
 if before['Id']!=after['Id'] or before.get('Mounts')!=after.get('Mounts'):raise SystemExit('Original PostgreSQL container or volume changed')
 env=next((s.split('=',1)[1] for s in new['Config']['Env'] if s.startswith('POLARION_SETTINGS_KEY=')),'')
