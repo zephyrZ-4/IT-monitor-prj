@@ -68,12 +68,12 @@ export function ApprovalReassign({ id, choices }: { id: string; choices: Approve
   }
   if (!choices.length) return <p className="muted">暂无其他已启用的审批账号可供改派。</p>;
   return <form onSubmit={submit}>
-    <div className="toolbar ticket-query">
+    <div className="form-fields">
       <label className="field"><span>改派给</span><select className="select" value={approverId} disabled={busy} required onChange={event => { setApproverId(event.target.value); setDone(false); }}>
         <option value="">请选择审批人</option>{choices.map(person => <option key={person.id} value={person.id}>{person.name}（{person.username}）</option>)}
       </select></label>
-      <button className="btn" disabled={busy || !approverId}>{busy ? "改派中…" : "确认改派"}</button>
     </div>
+    <div className="toolbar"><button className="btn" disabled={busy || !approverId}>{busy ? "改派中…" : "确认改派"}</button></div>
     {error && <p className="notice error ticket-applicant" role="alert">{error}</p>}
     {done && <p className="notice ticket-applicant" role="status">已改派。</p>}
   </form>;

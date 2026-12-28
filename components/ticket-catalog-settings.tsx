@@ -49,11 +49,11 @@ export function TicketCatalogSettings({ initial, view }: { initial: Catalog; vie
     {error && <div className="card-body"><div className="notice error" role="alert">{error}</div></div>}
     <div className="card-body">
       <form className="icon-create-form" onSubmit={async event => { event.preventDefault(); if (await submit({ action: "saveCategory", label, icon: newCategoryIcon }, "分类已保存")) { setLabel(""); setNewCategoryIcon("folder"); } }}>
-        <div className="toolbar">
-          <input className="input" value={label} maxLength={40} placeholder="新分类名称" onChange={event => setLabel(event.target.value)} required/>
-          <button className="btn primary" disabled={busy}>新增分类</button>
+        <div className="form-fields">
+          <label className="field"><span>新分类名称</span><input className="input" value={label} maxLength={40} placeholder="新分类名称" onChange={event => setLabel(event.target.value)} required/></label>
+          <div className="field"><span>分类图标</span><IconPicker value={newCategoryIcon} onChange={setNewCategoryIcon} disabled={busy}/></div>
         </div>
-        <IconPicker value={newCategoryIcon} onChange={setNewCategoryIcon} disabled={busy}/>
+        <div className="toolbar"><button className="btn primary" disabled={busy}>新增分类</button></div>
       </form>
     </div>
     <div className="table-wrap"><table><thead><tr><th>分类</th><th>状态</th><th>顺序</th><th>操作</th></tr></thead>
@@ -90,13 +90,13 @@ export function TicketCatalogSettings({ initial, view }: { initial: Catalog; vie
       <div className="toolbar" style={{ marginBottom: 16 }}>
         {data.categories.map(category => <button key={category.id} className={"btn" + (selected?.id === category.id ? " primary" : "")} type="button" onClick={() => { setCategoryId(category.id); setMessage(""); setError(""); }}><span className="catalog-icon"><NavIcon name={resolveNavIcon(category.icon, "", category.id)} />{category.label}{category.enabled ? "" : " · 停用"}</span></button>)}
       </div>
-      <form className="toolbar" onSubmit={async event => {
+      <form onSubmit={async event => {
         event.preventDefault();
         const result = await submit({ action: "createTemplate", name: templateName, categoryId: selected?.id ?? categoryId, icon: "ticket" }, "模板草稿已创建");
         if (result?.createdId) window.location.href = "/admin/ticket-settings/templates/" + result.createdId;
       }}>
-        <input className="input" value={templateName} maxLength={40} placeholder="新工单名称" onChange={event => setTemplateName(event.target.value)} required/>
-        <button className="btn primary" disabled={busy || !selected}>新建模板</button>
+        <div className="form-fields"><label className="field"><span>新工单名称</span><input className="input" value={templateName} maxLength={40} placeholder="新工单名称" onChange={event => setTemplateName(event.target.value)} required/></label></div>
+        <div className="toolbar"><button className="btn primary" disabled={busy || !selected}>新建模板</button></div>
       </form>
     </div>
     <div className="table-wrap"><table><thead><tr><th>工单</th><th>类型</th><th>状态</th><th>操作</th></tr></thead>

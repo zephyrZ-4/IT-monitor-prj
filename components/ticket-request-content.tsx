@@ -19,7 +19,7 @@ export function TicketRequestContent({ result, imageBase }: { result: TicketCont
       {details.account && <div><dt>集群账户名称</dt><dd>{details.account}</dd></div>}
     </dl></div></div>}
     {details.applications && <div className="card"><div className="card-head"><h2>账号申请事项</h2><span className="muted">共 {details.applications.length} 项</span></div>
-      <div className="table-wrap"><table><thead><tr><th>序号</th><th>姓名</th><th>项目</th><th>实际使用人</th></tr></thead><tbody>{details.applications.map((item, index) => <tr key={index}><td>{index + 1}</td><td>{item.name}</td><td>{item.project}</td><td>{item.actualUser}</td></tr>)}</tbody></table></div>
+      <div className="table-wrap"><table><thead><tr><th>序号</th><th>姓名</th><th>项目</th><th>实际使用人</th><th>用途说明</th></tr></thead><tbody>{details.applications.map((item, index) => <tr key={index}><td>{index + 1}</td><td>{item.name}</td><td>{item.project}</td><td>{item.actualUser}</td><td style={{ whiteSpace: "normal", minWidth: 180 }}>{item.purpose || "—"}</td></tr>)}</tbody></table></div>
     </div>}
     {details.description && !snapshot && <div className="card"><div className="card-head"><h2>详细描述</h2></div><div className="card-body ticket-description-text">{details.description}</div></div>}
     {images.length > 0 && <div className="card"><div className="card-head"><h2>图片附件</h2><span className="muted">点击图片查看原图</span></div><div className="card-body ticket-image-list">

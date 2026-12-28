@@ -85,15 +85,17 @@ export function TicketSettingsForm({ initialOptions, initialVersion, lockedField
         <button className="btn primary" type="button" disabled={busy || items.length >= 1000} onClick={() => openEditor({ action: "add" })}>＋ 新增</button>
       </div>
       {(editor || message || error) && <div className="card-body ticket-settings-feedback">
-        {editor && <form className="toolbar ticket-query" onSubmit={submit} key={editor.action === "add" ? "add" : editor.action + editor.index}>
+        {editor && <form onSubmit={submit} key={editor.action === "add" ? "add" : editor.action + editor.index}>
           {editor.action === "delete"
             ? <span>删除「{items[editor.index]}」？已提交工单保留原选项。</span>
-            : <label className="field"><span>{field.name}</span><input className="input" value={name} onChange={event => { setName(event.target.value); setError(""); }}
-              maxLength={200} required disabled={busy} autoFocus/></label>}
-          <button className={editor.action === "delete" ? "btn danger" : "btn primary"} type="submit" disabled={busy}>
-            {busy ? "保存中…" : editor.action === "delete" ? "确认删除" : "保存"}
-          </button>
-          <button className="btn" type="button" onClick={() => openEditor(null)} disabled={busy}>取消</button>
+            : <div className="form-fields"><label className="field"><span>{field.name}</span><input className="input" value={name} onChange={event => { setName(event.target.value); setError(""); }}
+              maxLength={200} required disabled={busy} autoFocus/></label></div>}
+          <div className="toolbar">
+            <button className={editor.action === "delete" ? "btn danger" : "btn primary"} type="submit" disabled={busy}>
+              {busy ? "保存中…" : editor.action === "delete" ? "确认删除" : "保存"}
+            </button>
+            <button className="btn" type="button" onClick={() => openEditor(null)} disabled={busy}>取消</button>
+          </div>
         </form>}
         {message && <div className="notice" role="status">{message}</div>}
         {error && <div className="notice error" role="alert">{error}</div>}

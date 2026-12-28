@@ -24,7 +24,7 @@ export const MAX_TICKET_IMAGE_BYTES = 5 * 1024 * 1024;
 export const TICKET_IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 export const DEFAULT_POLARION_CATEGORIES = ["刷意见", "修改受控文档", "修改无权限工作项", "新增流程配置", "修改流程配置", "工作项故障回退", "文档故障回退", "其他问题"];
 export type TicketOptions = { polarionProjects: string[]; polarionCategories: string[]; clusterApprovers: string[] };
-export type AccountApplication = { name: string; project: string; actualUser: string };
+export type AccountApplication = { name: string; project: string; actualUser: string; purpose: string };
 export type TicketDetails = { project?: string; category?: string; description?: string; account?: string; approver?: string; applications?: AccountApplication[] };
 
 export function ticketSupportsImages(type: TicketType): boolean {

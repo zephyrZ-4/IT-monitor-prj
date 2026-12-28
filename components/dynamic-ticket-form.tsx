@@ -57,11 +57,11 @@ export function DynamicTicketForm({ type, name, version, draft, approval, lists,
       </div>
     </div>
     <TicketApprovalField approval={approval}/>
-    <div className="card"><div className="card-head"><h2>申请内容</h2></div><div className="card-body">
+    <div className="card"><div className="card-head"><h2>申请内容</h2></div><div className="card-body ticket-form-fields">
       {draft.fields.map(field => {
         if (field.type === "images") return <div key={field.id} className="ticket-image-upload"><TicketImageUpload images={images} onImagesChange={setImages} label={field.label} required={field.required}/></div>;
         const options = field.optionSource === "manual" ? field.options : lists[field.optionSource];
-        return <label className="field" key={field.id} style={{ marginBottom: 14 }}><span>{field.label}{field.required ? " *" : ""}</span>
+        return <label className={"field" + (field.type === "textarea" ? " ticket-form-span" : "")} key={field.id}><span>{field.label}{field.required ? " *" : ""}</span>
           {field.type === "textarea" ? <textarea className="textarea" value={values[field.id] ?? ""} maxLength={10000} required={field.required} onChange={event => setValues(current => ({ ...current, [field.id]: event.target.value }))}/>
             : field.type === "select" ? <select className="select" value={values[field.id] ?? ""} required={field.required} onChange={event => setValues(current => ({ ...current, [field.id]: event.target.value }))}><option value="">请选择</option>{options.map(option => <option key={option} value={option}>{option}</option>)}</select>
             : <input className="input" value={values[field.id] ?? ""} maxLength={200} required={field.required} onChange={event => setValues(current => ({ ...current, [field.id]: event.target.value }))}/>}

@@ -70,7 +70,7 @@ export function HomepageSettings({ initial, section }: { initial: HomepageAdmin;
           event.preventDefault();
           if (await submit({ action: "saveAnnouncement", id: announcementId, title: announcementTitle, body: announcementBody }, announcementId ? "公告已保存" : "草稿已保存")) resetAnnouncement();
         }}>
-          <label className="field"><span>公告标题</span><input className="input" value={announcementTitle} maxLength={80} onChange={event => setAnnouncementTitle(event.target.value)} required/></label>
+          <div className="form-fields"><label className="field"><span>公告标题</span><input className="input" value={announcementTitle} maxLength={80} onChange={event => setAnnouncementTitle(event.target.value)} required/></label></div>
           <label className="field"><span>公告正文</span><textarea className="textarea" value={announcementBody} maxLength={5000} onChange={event => setAnnouncementBody(event.target.value)} required/></label>
           <div className="toolbar">
             <button className="btn primary" type="submit" disabled={busy}>{announcementId ? "保存公告" : "保存草稿"}</button>
@@ -106,8 +106,10 @@ export function HomepageSettings({ initial, section }: { initial: HomepageAdmin;
           event.preventDefault();
           if (await submit({ action: "saveDoc", id: docId, title: docTitle, url: docUrl, enabled: docEnabled }, docId ? "文档已保存" : "文档已添加")) resetDoc();
         }}>
-          <label className="field"><span>显示标题</span><input className="input" value={docTitle} maxLength={80} onChange={event => setDocTitle(event.target.value)} required/></label>
-          <label className="field"><span>Docmost 分享链接</span><input className="input" value={docUrl} maxLength={2048} onChange={event => setDocUrl(event.target.value)} placeholder="http://docmost.example/share/..." required/></label>
+          <div className="form-fields">
+            <label className="field"><span>显示标题</span><input className="input" value={docTitle} maxLength={80} onChange={event => setDocTitle(event.target.value)} required/></label>
+            <label className="field"><span>Docmost 分享链接</span><input className="input" value={docUrl} maxLength={2048} onChange={event => setDocUrl(event.target.value)} placeholder="http://docmost.example/share/..." required/></label>
+          </div>
           <label className="settings-checkbox"><input type="checkbox" checked={docEnabled} onChange={event => setDocEnabled(event.target.checked)}/>在首页显示</label>
           <div className="toolbar">
             <button className="btn primary" type="submit" disabled={busy}>{docId ? "保存文档" : "添加文档"}</button>

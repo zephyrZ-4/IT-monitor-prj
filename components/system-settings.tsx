@@ -54,19 +54,21 @@ export function SystemSettings({ initial, section }: { initial: Settings; sectio
     <div className="card-body"><form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <fieldset className="settings-fieldset" disabled={busy}>
         {section === "polarion" && <>
-          <div className="field"><label htmlFor="polarion-url">Polarion URL *</label><input id="polarion-url" className="input" type="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="http://192.168.200.128/polarion" maxLength={2048} required/><small className="muted">填写 Polarion 访问地址，可包含 /polarion，不需要填写 REST API 路径。</small></div>
-          <div className="field"><label htmlFor="polarion-pat">PAT</label><input id="polarion-pat" className="input" type="password" value={pat} onChange={event => { setPat(event.target.value); if (event.target.value) setClearPat(false); }} placeholder={settings.hasPat ? "已配置；留空保持原 PAT" : "请填写 Personal Access Token"} autoComplete="new-password" maxLength={16384}/><small className="muted">{settings.hasPat ? "已保存 PAT，不显示原值。" : "尚未配置 PAT。"} PAT 加密保存；更换时填写新值，留空保持不变。</small></div>
+          <div className="form-fields">
+            <div className="field"><label htmlFor="polarion-url">Polarion URL *</label><input id="polarion-url" className="input" type="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="http://192.168.200.128/polarion" maxLength={2048} required/><small className="muted">填写 Polarion 访问地址，可包含 /polarion，不需要填写 REST API 路径。</small></div>
+            <div className="field"><label htmlFor="polarion-pat">PAT</label><input id="polarion-pat" className="input" type="password" value={pat} onChange={event => { setPat(event.target.value); if (event.target.value) setClearPat(false); }} placeholder={settings.hasPat ? "已配置；留空保持原 PAT" : "请填写 Personal Access Token"} autoComplete="new-password" maxLength={16384}/><small className="muted">{settings.hasPat ? "已保存 PAT，不显示原值。" : "尚未配置 PAT。"} PAT 加密保存；更换时填写新值，留空保持不变。</small></div>
+            <div className="field"><label htmlFor="polarion-field">标识字段 ID *</label><input id="polarion-field" className="input" value={field} onChange={event => setField(event.target.value)} maxLength={100} pattern="[A-Za-z][A-Za-z0-9_]*" required/><small className="muted">默认 itemId，区分大小写，用于匹配 Excel 中的需求标识。</small></div>
+          </div>
           <label className="settings-checkbox"><input type="checkbox" checked={clearPat} onChange={event => { setClearPat(event.target.checked); if (event.target.checked) setPat(""); }}/>清除已保存 PAT，暂停 Polarion 连接</label>
-          <div className="field"><label htmlFor="polarion-field">标识字段 ID *</label><input id="polarion-field" className="input" value={field} onChange={event => setField(event.target.value)} maxLength={100} pattern="[A-Za-z][A-Za-z0-9_]*" required/><small className="muted">默认 itemId，区分大小写，用于匹配 Excel 中的需求标识。</small></div>
         </>}
         {section === "svn" && <>
           <p className="muted">默认地址：{derivedSvn}</p>
           <div className="field-grid">
             <label className="field"><span>SVN 账号</span><input className="input" autoComplete="off" value={svnUsername} maxLength={200} onChange={event => setSvnUsername(event.target.value)}/></label>
             <label className="field"><span>SVN 密码</span><input className="input" type="password" autoComplete="new-password" value={svnPassword} maxLength={4096} placeholder={settings.hasSvnPassword ? "已配置；留空保持原密码" : "请输入 SVN 密码"} onChange={event => { setSvnPassword(event.target.value); if (event.target.value) setClearSvnPassword(false); }}/><small>密码加密保存，不显示原值；留空保持不变。</small></label>
+            <label className="field"><span>自定义 SVN 地址（选填）</span><input className="input" type="url" value={svnUrl} maxLength={2048} placeholder={derivedSvn} onChange={event => setSvnUrl(event.target.value)}/><small className="muted">留空自动使用 Polarion 所在服务器的 /repo。</small></label>
           </div>
           <label className="settings-checkbox"><input type="checkbox" checked={clearSvnPassword} onChange={event => { setClearSvnPassword(event.target.checked); if (event.target.checked) setSvnPassword(""); }}/>清除已保存 SVN 密码</label>
-          <label className="field"><span>自定义 SVN 地址（选填）</span><input className="input" type="url" value={svnUrl} maxLength={2048} placeholder={derivedSvn} onChange={event => setSvnUrl(event.target.value)}/><small className="muted">留空自动使用 Polarion 所在服务器的 /repo。</small></label>
           <button className="btn" type="button" onClick={() => submit(true, "svn")}>测试 SVN 连接</button>
         </>}
         {section === "polarion" && <p className="muted">任务运行时不能修改连接。修改地址或标识字段后，旧任务需按新连接重新创建；仅更换 PAT 可继续处理原任务。</p>}

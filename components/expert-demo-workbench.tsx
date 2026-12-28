@@ -25,7 +25,7 @@ export function ExpertDemoWorkbench(){
    {doc&&!doc.total&&<p className="notice error">此文档没有工作项，不能映射导入。</p>}
    {doc&&type&&<p className="notice">只映射该文档内 {doc.types.find(t=>t.id===type)?.title} 类型的工作项。{doc.types.filter(t=>t.id!==type).length>0&&<>文档中的其他类型会被拦截：{doc.types.filter(t=>t.id!==type).map(t=>`${t.title}（${t.count} 个）`).join('、')}。</>}</p>}
   </div></div>
-  <div className="card"><div className="card-head"><h2>2. 上传评审工作安排</h2></div><div className="card-body"><div className="toolbar"><label className="field"><span>Excel 文件</span><input className="input" type="file" accept=".xlsx" aria-label="专家分配 Excel" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);clear();}}/></label><button className="btn primary" disabled={busy||!file||!type} onClick={()=>act(upload)}>{busy?'正在处理…':'解析并映射工作项'}</button></div>
+  <div className="card"><div className="card-head"><h2>2. 上传评审工作安排</h2></div><div className="card-body"><div className="form-fields"><label className="field"><span>Excel 文件</span><input className="input" type="file" accept=".xlsx" aria-label="专家分配 Excel" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);clear();}}/></label></div><div className="toolbar"><button className="btn primary" disabled={busy||!file||!type} onClick={()=>act(upload)}>{busy?'正在处理…':'解析并映射工作项'}</button></div>
    <p>“评审工作安排”：第 1 列为 itemId，第 2 行为检查项目编号，第 3 行为检查角色，第 4 行起为分配代号。支持一个编号跨多列合并。</p>
    <p>“分配角色”：按“角色、部门、工号”三列为一组，可横向重复多组；“人名”或“姓名”列也可识别，但内容必须填写工号。部门仅作说明。</p>
    <p className="muted">同一工作项中，同工号同角色自动去重；同工号多角色、未知代号或无效工号报错并拦截该工作项。已有专家会保留，新配置与已有角色冲突时也会拦截。</p>

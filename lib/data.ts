@@ -241,13 +241,13 @@ export async function ticketExportRecords(filter: TicketListFilter, sheets: { it
      WHERE ${ticketListWhere} GROUP BY t.id ORDER BY t.created_at DESC,t.id`,
     values,
   );
-  const itemRows = sheets.items ? (await pool().query<Omit<TicketItemRecord, "id"> & Pick<TicketRecord, "tracking_code" | "ticket_type"> & { name: string; project: string; actual_user: string }>(
+  const itemRows = sheets.items ? (await pool().query<Omit<TicketItemRecord, "id"> & Pick<TicketRecord, "tracking_code" | "ticket_type"> & { name: string; project: string; actual_user: string; purpose: string }>(
     `SELECT t.tracking_code,t.ticket_type,i.*
      FROM tickets t CROSS JOIN LATERAL (
-       SELECT i.position,i.account,i.field,i.volume,i.requested_value,i.reason,''::text AS name,''::text AS project,''::text AS actual_user
+       SELECT i.position,i.account,i.field,i.volume,i.requested_value,i.reason,''::text AS name,''::text AS project,''::text AS actual_user,''::text AS purpose
        FROM ticket_items i WHERE i.ticket_id=t.id
        UNION ALL
-       SELECT a.position::int,''::text,''::text,NULL::text,''::text,''::text,a.value->>'name',a.value->>'project',a.value->>'actualUser'
+       SELECT a.position::int,''::text,''::text,NULL::text,''::text,''::text,a.value->>'name',a.value->>'project',a.value->>'actualUser',a.value->>'purpose'
        FROM jsonb_array_elements(COALESCE(t.details->'applications','[]'::jsonb)) WITH ORDINALITY a(value,position)
        WHERE t.ticket_type='cluster-account'
      ) i

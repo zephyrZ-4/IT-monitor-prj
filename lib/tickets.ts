@@ -76,6 +76,7 @@ export function validateTicket(body: unknown): TicketInput {
           name: bounded(item.name, `第 ${index + 1} 项姓名`, 60),
           project: bounded(item.project, `第 ${index + 1} 项项目`, 200),
           actualUser: bounded(item.actualUser, `第 ${index + 1} 项实际使用人`, 200),
+          purpose: bounded(item.purpose, `第 ${index + 1} 项用途说明`, 1000),
         };
       });
     } else {

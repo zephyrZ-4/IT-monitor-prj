@@ -77,7 +77,7 @@ async function main() {
   assert.equal(await lookupTicket(work.trackingCode, "0001", "polarion-password"), null);
   const password = await createTicket(validateTicket({ ...applicant, type: "polarion-password", details: { project: "项目A" } }), "unknown");
   assert.equal((await ticketDetail(password.id))?.ticket.details.project, "项目A");
-  const accounts = await createTicket(validateTicket({ ...applicant, type: "cluster-account", details: { applications: Array.from({ length: 10 }, (_, index) => ({ name: "姓名" + index, project: "测试部门", actualUser: "使用人" + index })) } }), "unknown");
+  const accounts = await createTicket(validateTicket({ ...applicant, type: "cluster-account", details: { applications: Array.from({ length: 10 }, (_, index) => ({ name: "姓名" + index, project: "测试部门", actualUser: "使用人" + index, purpose: "项目开发需要" })) } }), "unknown");
   assert.equal((await tickets(ticketListFilter({ type: "cluster-account" }))).rows[0].item_count, 10);
   assert.equal((await ticketDetail(accounts.id))?.ticket.details.applications?.length, 10);
   const change = await createTicket(validateTicket({ ...applicant, type: "cluster-user-change", items: [{ account: "alpha", field: "状态", requestedValue: "停用", reason: "项目结束" }] }), "unknown");
@@ -89,12 +89,12 @@ async function main() {
   assert.equal((await ticketDetail(polarion.id))?.applicants.length, 2);
   const beforeInvalid = (await tickets(ticketListFilter({}))).total;
   await assert.rejects(createTicket(validateTicket({ ...applicant, type: "polarion-password", details: { project: "未配置项目" } }), "unknown"), /配置/);
-  await assert.rejects(createTicket(validateTicket({ ...applicant, type: "cluster-account", details: { applications: [{ name: "姓名", project: "不存在项目", actualUser: "使用人" }] } }), "unknown"), /最新/);
+  await assert.rejects(createTicket(validateTicket({ ...applicant, type: "cluster-account", details: { applications: [{ name: "姓名", project: "不存在项目", actualUser: "使用人", purpose: "项目开发需要" }] } }), "unknown"), /最新/);
   assert.equal((await tickets(ticketListFilter({}))).total, beforeInvalid);
   const exported = await ticketExportRecords(ticketListFilter({}), { items: true, applicants: true });
   assert.equal(exported.items.filter(item => item.ticket_type === "cluster-account").length, 10);
   assert.equal(exported.applicants.length, 2);
-  const sheet = await buildExport(parseExportRequest({ view: "tickets", query: {}, columns: { tickets: ["code", "type", "description", "approver", "images"], items: ["code", "name", "project", "actualUser"], applicants: ["code", "applicant", "employee"] } }));
+  const sheet = await buildExport(parseExportRequest({ view: "tickets", query: {}, columns: { tickets: ["code", "type", "description", "approver", "images"], items: ["code", "name", "project", "actualUser", "purpose"], applicants: ["code", "applicant", "employee"] } }));
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(new Uint8Array(sheet.bytes).buffer);
   assert.equal(book.worksheets.length, 4);

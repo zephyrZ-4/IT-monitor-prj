@@ -64,10 +64,12 @@ export function ApprovalPolicyForm({ type, initialPolicy, accounts, typeOptions,
           </div>
           {policy.mode === "offline" && <div className="ticket-applicant">
             <h3 className="section-title">线下审批人</h3>
-            <div className="toolbar">
-              <input className="input" aria-label="新增线下审批人姓名" placeholder="输入姓名" value={name} maxLength={200} onChange={event => setName(event.target.value)} onKeyDown={event => {
+            <div className="form-fields">
+              <label className="field"><span>审批人姓名</span><input className="input" aria-label="新增线下审批人姓名" placeholder="输入姓名" value={name} maxLength={200} onChange={event => setName(event.target.value)} onKeyDown={event => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addOfflineApprover(); }
-              }}/>
+              }}/></label>
+            </div>
+            <div className="toolbar">
               <button className="btn" type="button" disabled={!name.trim()} onClick={addOfflineApprover}>添加</button>
             </div>
             <div className="table-wrap ticket-applicant"><table><thead><tr><th>姓名</th><th>操作</th></tr></thead><tbody>

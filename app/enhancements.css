@@ -106,9 +106,34 @@
 .ticket-applicant { margin-top:16px; }
 .ticket-applicant-block .card-head { gap:8px 12px; flex-wrap:wrap; padding:9px 16px; }
 .ticket-applicant-block .card-body { padding:12px 16px; }
-.ticket-applicant-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,172px),1fr)); gap:8px 12px; min-width:0; }
-.ticket-applicant-fields .field { min-width:0; gap:4px; }
-.ticket-applicant-fields .input { width:100%; min-width:0; min-height:34px; padding:6px 9px; }
+.form-fields,
+.ticket-applicant-fields,
+.ticket-item-fields,
+.ticket-form-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 16px; min-width:0; }
+.ticket-applicant-fields { gap:8px 12px; }
+.form-fields .field,
+.ticket-applicant-fields .field,
+.ticket-item-fields .field,
+.ticket-form-fields .field { min-width:0; }
+.ticket-applicant-fields .field { gap:4px; }
+.form-fields .input,
+.form-fields .select,
+.ticket-applicant-fields .input,
+.ticket-applicant-fields .select,
+.ticket-applicant-fields .search-select,
+.ticket-item-fields .input,
+.ticket-item-fields .select,
+.ticket-item-fields .search-select,
+.ticket-form-fields .input,
+.ticket-form-fields .select { width:100%; min-width:0; }
+.ticket-applicant-fields .input { min-height:34px; padding:6px 9px; }
+.form-fields > .ticket-form-span,
+.form-fields > .ticket-image-upload,
+.ticket-form-fields > .ticket-form-span,
+.ticket-form-fields > .ticket-image-upload { grid-column:1 / -1; }
+.form-fields .icon-picker { display:block; width:100%; }
+.form-fields .icon-picker-trigger { width:100%; }
+form > .form-fields { margin-bottom:12px; }
 .ticket-applicant-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px 12px; margin-top:8px; padding-top:8px; border-top:1px solid #e7ebf0; }
 .ticket-applicant-row > span { align-self:center; color:#515b69; font-size:13px; }
 .ticket-applicant-footer { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin-top:8px; color:#606b78; font-size:13px; }
@@ -120,7 +145,7 @@
 .ticket-approval-message h2 { margin:0 0 4px; font-size:15px; font-weight:700; }
 .ticket-approval-message p { margin:0; font-size:13px; line-height:1.5; }
 .ticket-approval-message p + p { margin-top:4px; font-weight:600; }
-.ticket-approval-choice { flex:0 1 270px; min-width:0; gap:4px; font-weight:600; }
+.ticket-approval-choice { flex:0 1 calc((100% - 40px) / 3); max-width:calc((100% - 40px) / 3); min-width:0; gap:4px; font-weight:600; }
 .ticket-approval-choice .select { width:100%; font-weight:400; }
 .ticket-mail-nav { margin-bottom:16px; }
 .ticket-mail-section { margin-top:16px; padding-top:16px; border-top:1px solid #e7ebf0; }
@@ -146,7 +171,11 @@
 .activity-chart { display:block; width:100%; max-height:250px; color:#657486; }
 .activity-chart text { font-size:13px; fill:currentColor; }
 @media (max-width:700px) {
-  .ticket-approval-choice { flex-basis:100%; }
+  .form-fields,
+  .ticket-applicant-fields,
+  .ticket-item-fields,
+  .ticket-form-fields { grid-template-columns:1fr; }
+  .ticket-approval-choice { flex-basis:100%; max-width:none; }
   .sidebar-menu { padding-top:0; }
   .sidebar-menu .side-nav { display:grid; }
   .export-sheets { grid-template-columns:1fr; }
@@ -172,7 +201,7 @@
 .home-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .home-shortcut { display:flex; align-items:center; min-height:52px; padding:12px 16px; border:1px solid #e5e9ef; background:#f8fbff; color:#2179cf; overflow-wrap:anywhere; }
 .home-shortcut:hover,.home-shortcut:focus-visible { border-color:#409eff; background:#ecf5ff; }
-.homepage-admin-form { display:grid; gap:14px; margin-bottom:18px; max-width:760px; }
+.homepage-admin-form { display:grid; gap:14px; margin-bottom:18px; }
 .homepage-admin-form .input,.homepage-admin-form .textarea { width:100%; min-width:0; }
 .homepage-admin-title,.homepage-admin-url { white-space:normal; overflow-wrap:anywhere; max-width:360px; }
 .homepage-shortcut-picks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; margin-bottom:16px; }

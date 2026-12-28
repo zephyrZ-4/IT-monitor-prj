@@ -100,9 +100,11 @@ function SenderSettings({ config, run }: { config: Config; run: Run }) {
     </form>
     <div className="ticket-mail-section">
       <h3 className="section-title">测试已保存的发件设置</h3>
+      <div className="form-fields">
+        <label className="field"><span>测试收件人</span><select className="select" value={testId} onChange={event => setTestId(event.target.value)} aria-label="测试收件人"><option value="">选择测试收件人</option><PersonOptions people={config.recipients}/></select></label>
+      </div>
       <div className="toolbar">
         <button className="btn" type="button" disabled={!config.sender.hasPassword} onClick={() => run({ action: "testLogin" }, "OA 登录成功。")}>测试登录</button>
-        <select className="select" value={testId} onChange={event => setTestId(event.target.value)} aria-label="测试收件人"><option value="">选择测试收件人</option><PersonOptions people={config.recipients}/></select>
         <button className="btn" type="button" disabled={!testId || !config.sender.hasPassword} onClick={() => {
           if (window.confirm("确认向选中的 OA 收件人发送一封实际测试邮件？")) void run({ action: "testSend", id: testId }, "OA 已确认发送测试邮件。");
         }}>发送测试邮件</button>
@@ -117,10 +119,10 @@ function RecipientSettings({ config, run }: { config: Config; run: Run }) {
   const [approver, setApprover] = useState("");
   const [oaId, setOaId] = useState("");
   return <>
-    <form className="toolbar" onSubmit={event => {
+    <form onSubmit={event => {
       event.preventDefault(); setPeople([]); void run({ action: "search", query }, "", result => setPeople(result.people ?? []));
-    }}><input className="input" aria-label="OA 姓名" placeholder="输入 OA 姓名搜索" required maxLength={100} value={query} onChange={event => setQuery(event.target.value)}/>
-      <button className="btn primary" disabled={!config.sender.hasPassword}>搜索 OA 人员</button></form>
+    }}><div className="form-fields"><label className="field"><span>OA 姓名</span><input className="input" aria-label="OA 姓名" placeholder="输入 OA 姓名搜索" required maxLength={100} value={query} onChange={event => setQuery(event.target.value)}/></label></div>
+      <div className="toolbar"><button className="btn primary" disabled={!config.sender.hasPassword}>搜索 OA 人员</button></div></form>
     {!config.sender.hasPassword && <p className="muted">请先保存发件设置。</p>}
     {people.length > 0 && <div className="table-wrap ticket-applicant"><table><thead><tr><th>OA 姓名</th><th>部门</th><th>内部 ID</th><th>操作</th></tr></thead><tbody>
       {people.map(person => <tr key={person.id}><td>{person.name}</td><td>{person.department || "—"}</td><td>{person.id}</td><td>

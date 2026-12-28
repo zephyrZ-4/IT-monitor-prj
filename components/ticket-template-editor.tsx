@@ -73,11 +73,11 @@ export function TicketTemplateEditor({ template, categories, accounts, recipient
     <section className="card ticket-settings-list">
       <div className="card-head"><div><h2>{steps.find(item => item.id === step)?.label}</h2><p className="muted">{status === "published" ? "已发布" : status === "disabled" ? "已停用" : "草稿"} · {name}</p></div></div>
       <div className="card-body homepage-admin-form">
-        {step === "basic" && <>
+        {step === "basic" && <div className="form-fields">
           <label className="field"><span>工单名称</span><input className="input" value={name} maxLength={40} onChange={event => setName(event.target.value)}/></label>
           <label className="field"><span>分类</span><select className="select" value={categoryId} onChange={event => setCategoryId(event.target.value)}>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{category.enabled ? "" : "（已停用）"}</option>)}</select></label>
           <div className="field"><span>侧栏图标</span><IconPicker value={icon} onChange={setIcon} disabled={busy}/></div>
-        </>}
+        </div>}
         {step === "fields" && <section>
           <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 12 }}><h3 className="section-title" style={{ margin: 0 }}>表单字段</h3>
             <button className="btn" type="button" disabled={busy || draft.fields.length >= 30} onClick={() => setDraft(current => ({ ...current, fields: [...current.fields, { id: newFieldId(), type: "text", label: "新字段", required: true, options: [], optionSource: "manual" }] }))}>＋ 添加字段</button>
@@ -91,18 +91,16 @@ export function TicketTemplateEditor({ template, categories, accounts, recipient
             <div className="field-grid">
               <label className="field"><span>字段名称</span><input className="input" value={field.label} maxLength={40} onChange={event => updateField(field.id, { label: event.target.value })}/></label>
               <label className="field"><span>字段类型</span><select className="select" value={field.type} onChange={event => updateField(field.id, { type: event.target.value as TemplateFieldType, options: [], optionSource: "manual" })}>{TEMPLATE_FIELD_TYPES.map(type => <option key={type} value={type}>{fieldTypeLabel[type]}</option>)}</select></label>
+              {field.type === "select" && <label className="field"><span>选项来源</span><select className="select" value={field.optionSource} onChange={event => updateField(field.id, { optionSource: event.target.value as TemplateField["optionSource"] })}>
+                <option value="manual">手工填写</option><option value="cluster-projects">集群项目列表</option><option value="polarion-projects">Polarion 项目列表</option><option value="polarion-categories">Polarion 工作处理类型</option>
+              </select></label>}
             </div>
             <label className="settings-checkbox"><input type="checkbox" checked={field.required} onChange={event => updateField(field.id, { required: event.target.checked })}/>必填</label>
-            {field.type === "select" && <>
-              <label className="field"><span>选项来源</span><select className="select" value={field.optionSource} onChange={event => updateField(field.id, { optionSource: event.target.value as TemplateField["optionSource"] })}>
-                <option value="manual">手工填写</option><option value="cluster-projects">集群项目列表</option><option value="polarion-projects">Polarion 项目列表</option><option value="polarion-categories">Polarion 工作处理类型</option>
-              </select></label>
-              {field.optionSource === "manual" && <label className="field"><span>选项，每行一个</span><textarea className="textarea" value={field.options.join("\n")} onChange={event => updateField(field.id, { options: event.target.value.split("\n") })}/></label>}
-            </>}
+            {field.type === "select" && field.optionSource === "manual" && <label className="field"><span>选项，每行一个</span><textarea className="textarea" value={field.options.join("\n")} onChange={event => updateField(field.id, { options: event.target.value.split("\n") })}/></label>}
           </div>)}
         </section>}
         {step === "rules" && <>
-          <label className="field"><span>审批模式</span><select className="select" value={draft.approval.mode} onChange={event => setDraft(current => ({ ...current, approval: { ...current.approval, mode: event.target.value as TemplateDraft["approval"]["mode"] } }))}>{Object.entries(approvalModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <div className="form-fields"><label className="field"><span>审批模式</span><select className="select" value={draft.approval.mode} onChange={event => setDraft(current => ({ ...current, approval: { ...current.approval, mode: event.target.value as TemplateDraft["approval"]["mode"] } }))}>{Object.entries(approvalModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
           {draft.approval.mode === "offline" && <label className="field"><span>线下审批人，每行一个</span><textarea className="textarea" value={draft.approval.offlineNames.join("\n")} onChange={event => setDraft(current => ({ ...current, approval: { ...current.approval, offlineNames: event.target.value.split("\n").map(item => item.trim()).filter(Boolean) } }))}/></label>}
           {draft.approval.mode === "online" && <div className="homepage-shortcut-picks">{accounts.filter(account => account.enabled).map(account => {
             const oaId = bound.get(account.id);

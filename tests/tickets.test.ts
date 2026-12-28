@@ -10,7 +10,7 @@ import { isTicketId, ticketTypeLabel, ticketTypesForCategory } from "../lib/tick
 import { ticketDetail } from "../lib/data";
 
 const applicant = { applicantName: "测试提单人", employeeId: "00001" };
-const application = { name: "测试姓名", project: "项目A", actualUser: "测试使用人" };
+const application = { name: "测试姓名", project: "项目A", actualUser: "测试使用人", purpose: "项目开发需要" };
 const info = { account: "test", field: "状态", requestedValue: "停用", reason: "项目结束" };
 
 test("工单分组保留意见填写申请，操作入口不混入工单列表，历史工单排在最后", () => {
@@ -48,6 +48,7 @@ test("集群账号申请接受十项，拒绝十一项及不完整事项", () =>
   assert.equal(validateTicket(body).details?.applications?.length, 10);
   assert.throws(() => validateTicket({ ...body, details: { applications: [...body.details.applications, application] } }), /1–10/);
   assert.throws(() => validateTicket({ ...body, details: { applications: [{ ...application, project: "" }] } }), /项目/);
+  assert.throws(() => validateTicket({ ...body, details: { applications: [{ ...application, purpose: "" }] } }), /用途说明/);
 });
 
 test("用户信息变更限制三个字段，旧资源工单仍可读取原四字段提交格式", () => {

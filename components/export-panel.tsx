@@ -61,14 +61,15 @@ export function ExportPanel({ view, query, accounts, defaultUnit = "GB", title =
   return <details className="card export-panel">
     <summary className="card-head"><span><strong>{title}</strong><small>{view === "tickets" ? "按筛选结果选择工作表和列" : "按筛选结果选择账号、工作表和列"}</small></span><span aria-hidden="true" className="export-chevron">▾</span></summary>
     <div className="card-body">
-      <div className="toolbar export-toolbar">
+      <div className="form-fields">
         <label className="field"><span>导出范围</span><select className="select" value={scope} onChange={event => chooseScope(event.target.value === "selected" ? "selected" : "all")}>
           <option value="all">当前筛选的全部结果（不限页）</option>{!!accounts?.length && <option value="selected">仅勾选的账号</option>}
         </select></label>
         {hasCapacity && <label className="field"><span>容量单位</span><select className="select" value={unit} onChange={event => setUnit(event.target.value === "TB" ? "TB" : "GB")}><option>GB</option><option>TB</option></select></label>}
       </div>
       {scope === "selected" && <section className="export-section" aria-label="勾选账号">
-        <div className="toolbar"><input className="input" placeholder="搜索可勾选的账号或姓名" aria-label="搜索可勾选的账号" value={search} onChange={event => setSearch(event.target.value)}/>
+        <div className="form-fields"><label className="field"><span>搜索账号</span><input className="input" placeholder="搜索可勾选的账号或姓名" aria-label="搜索可勾选的账号" value={search} onChange={event => setSearch(event.target.value)}/></label></div>
+        <div className="toolbar">
           <button type="button" className="btn" disabled={!matching.length} onClick={() => setChecked(old => new Set([...old, ...matching.map(item => item.account)]))}>勾选全部搜索结果</button>
           <button type="button" className="btn" disabled={!checked.size} onClick={() => setChecked(new Set())}>清空勾选</button>
           <span className="muted">已勾选 {checked.size} 个账号；仅导出账号明细</span>

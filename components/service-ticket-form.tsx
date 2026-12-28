@@ -17,7 +17,7 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
   const [employeeId, setEmployeeId] = useState("");
   const [website, setWebsite] = useState("");
   const [details, setDetails] = useState<TicketDetails>({ account: accounts.includes(initialAccount) ? initialAccount : "" });
-  const [applications, setApplications] = useState<(AccountApplication & { id: number })[]>([{ id: 0, name: "", project: "", actualUser: "" }]);
+  const [applications, setApplications] = useState<(AccountApplication & { id: number })[]>([{ id: 0, name: "", project: "", actualUser: "", purpose: "" }]);
   const nextId = useRef(1);
   const [images, setImages] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -42,7 +42,7 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
     setBusy(true); setError("");
     const approver = new FormData(current).get("approvalCandidate");
     try {
-      const payload = { type, applicantName, employeeId, website, approval: { mode: approval.mode, value: approver ?? "" }, details: accountApplication ? { applications: applications.map(({ name, project, actualUser }) => ({ name, project, actualUser })) } : details };
+      const payload = { type, applicantName, employeeId, website, approval: { mode: approval.mode, value: approver ?? "" }, details: accountApplication ? { applications: applications.map(({ name, project, actualUser, purpose }) => ({ name, project, actualUser, purpose })) } : details };
       const form = new FormData();
       form.set("payload", JSON.stringify(payload));
       images.forEach(image => form.append("images", image));
@@ -71,13 +71,14 @@ export function ServiceTicketForm({ type, approval, options, projects, accounts,
       {!projects.length && <div className="notice warning">当前导入数据中没有可选项目，请联系管理员。</div>}
       {applications.map((item, index) => <div className="ticket-item" key={item.id}>
         <div className="ticket-item-head"><span>事项 {index + 1}</span>{applications.length > 1 && <button className="btn danger" type="button" onClick={() => setApplications(current => current.filter(entry => entry.id !== item.id))}>删除</button>}</div>
-        <div className="field-grid">
+        <div className="ticket-item-fields">
           <label className="field"><span>姓名 *</span><input className="input" value={item.name} onChange={event => updateApplication(item.id, { name: event.target.value })} maxLength={60} required/></label>
           <SearchSelect label="项目" value={item.project} options={projects} onChange={project => updateApplication(item.id, { project })}/>
           <label className="field"><span>实际使用人 *</span><input className="input" value={item.actualUser} onChange={event => updateApplication(item.id, { actualUser: event.target.value })} maxLength={200} required/></label>
         </div>
+        <label className="field" style={{ marginTop: 15 }}><span>用途说明 *</span><textarea className="textarea" value={item.purpose} onChange={event => updateApplication(item.id, { purpose: event.target.value })} maxLength={1000} placeholder="请说明申请该账号的用途" required/></label>
       </div>)}
-      <button className="btn" type="button" disabled={applications.length >= 10} onClick={() => { const id = nextId.current++; setApplications(current => current.length >= 10 ? current : [...current, { id, name: "", project: "", actualUser: "" }]); }}>＋ 添加事项</button>
+      <button className="btn" type="button" disabled={applications.length >= 10} onClick={() => { const id = nextId.current++; setApplications(current => current.length >= 10 ? current : [...current, { id, name: "", project: "", actualUser: "", purpose: "" }]); }}>＋ 添加事项</button>
     </div></div>}
     {withImages && <div className="card"><div className="card-head"><h2>{type === "cluster-adjustment" ? "资源调整内容" : "问题描述"}</h2><span className="muted">每单 1 项</span></div><div className="card-body">
       <TicketDescription description={details.description ?? ""} onDescriptionChange={description => update({ description })} images={images} onImagesChange={setImages}/>

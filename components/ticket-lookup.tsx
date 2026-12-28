@@ -91,19 +91,21 @@ export function TicketLookup({ initialType, catalog }: { initialType: string; ca
   return <>
     <div className="card">
       <div className="card-head"><h2>查询工单</h2></div>
-      <div className="card-body"><form onSubmit={search} className="toolbar ticket-query">
-        <label className="field"><span>工单大类</span><select className="select" name="category" value={category} disabled={busy} onChange={event => {
-          const nextCategory = event.target.value;
-          const nextType = types.find(item => item.category === nextCategory)?.id;
-          if (nextType) setType(nextType);
-          clearResults();
-        }}>{categories.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</select></label>
-        <label className="field"><span>工单类型</span><select className="select" name="type" value={type} disabled={busy} onChange={event => {
-          if (isTicketType(event.target.value) || isTemplateId(event.target.value)) { setType(event.target.value); clearResults(); }
-        }}>{availableTypes.map(entry => <option key={entry.id} value={entry.id}>{entry.label}{entry.legacy ? "（历史）" : ""}</option>)}</select></label>
-        <label className="field"><span>查询编号（选填）</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); clearResults(); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy}/></label>
-        <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); clearResults(); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
-        <button className="btn primary" disabled={busy}>{busy ? "查询中…" : "查询"}</button>
+      <div className="card-body"><form onSubmit={search}>
+        <div className="form-fields">
+          <label className="field"><span>工单大类</span><select className="select" name="category" value={category} disabled={busy} onChange={event => {
+            const nextCategory = event.target.value;
+            const nextType = types.find(item => item.category === nextCategory)?.id;
+            if (nextType) setType(nextType);
+            clearResults();
+          }}>{categories.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}</select></label>
+          <label className="field"><span>工单类型</span><select className="select" name="type" value={type} disabled={busy} onChange={event => {
+            if (isTicketType(event.target.value) || isTemplateId(event.target.value)) { setType(event.target.value); clearResults(); }
+          }}>{availableTypes.map(entry => <option key={entry.id} value={entry.id}>{entry.label}{entry.legacy ? "（历史）" : ""}</option>)}</select></label>
+          <label className="field"><span>查询编号（选填）</span><input className="input" value={trackingCode} onChange={event => { setTrackingCode(event.target.value); clearResults(); }} placeholder="提交后获得的编号" maxLength={100} disabled={busy}/></label>
+          <label className="field"><span>提单人 / 首位申请人工号</span><input className="input" value={employeeId} onChange={event => { setEmployeeId(event.target.value); clearResults(); }} placeholder="请输入工号" maxLength={60} disabled={busy} required/></label>
+        </div>
+        <div className="toolbar"><button className="btn primary" disabled={busy}>{busy ? "查询中…" : "查询"}</button></div>
       </form>{type === "polarion-user" && <p className="muted">多人申请请使用第一位申请人的工号查询。</p>}</div>
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
