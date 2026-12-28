@@ -3,13 +3,18 @@ import { Shell } from "@/components/shell";
 import { AdminSectionLayout, type AdminNavGroup } from "@/components/admin-section-layout";
 import { SystemSettings } from "@/components/system-settings";
 import { HomepageSettings, type HomepageSection } from "@/components/homepage-settings";
+import { PlatformBrandingSettings } from "@/components/platform-branding-settings";
 import { getAdmin } from "@/lib/auth";
 import { connectionSettings } from "@/lib/connection-settings";
 import { homepageAdmin } from "@/lib/homepage";
+import { platformBrandingAdmin } from "@/lib/platform-config";
 
 export const dynamic = "force-dynamic";
 
 const groups: AdminNavGroup[] = [
+  { label: "平台外观", items: [
+    { id: "branding", label: "平台标识" },
+  ] },
   { label: "首页管理", items: [
     { id: "announcements", label: "平台公告" },
     { id: "docs", label: "使用文档" },
@@ -26,13 +31,15 @@ const homeSections = new Set<HomepageSection>(["announcements", "docs", "platfor
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");
   const requested = (await searchParams).section;
-  const section = requested === "polarion" || requested === "svn" || homeSections.has(requested as HomepageSection) ? requested! : "announcements";
-  const [settings, homepage] = await Promise.all([connectionSettings(), homepageAdmin()]);
-  return <Shell title="平台设置" subtitle="首页内容和连接配置分开维护" admin>
+  const section = requested === "branding" || requested === "polarion" || requested === "svn" || homeSections.has(requested as HomepageSection) ? requested! : "announcements";
+  const [settings, homepage, branding] = await Promise.all([connectionSettings(), homepageAdmin(), platformBrandingAdmin()]);
+  return <Shell title="平台设置" subtitle="平台标识、首页内容和连接配置分开维护" admin>
     <AdminSectionLayout groups={groups} current={section} basePath="/admin/settings">
-      {section === "polarion" || section === "svn"
-        ? <SystemSettings key={section} section={section} initial={{ ...settings, updatedAt: new Date(settings.updatedAt).toISOString() }}/>
-        : <HomepageSettings key={section} section={section as HomepageSection} initial={homepage}/>}
+      {section === "branding"
+        ? <PlatformBrandingSettings initial={branding}/>
+        : section === "polarion" || section === "svn"
+          ? <SystemSettings key={section} section={section} initial={{ ...settings, updatedAt: new Date(settings.updatedAt).toISOString() }}/>
+          : <HomepageSettings key={section} section={section as HomepageSection} initial={homepage}/>}
     </AdminSectionLayout>
   </Shell>;
 }

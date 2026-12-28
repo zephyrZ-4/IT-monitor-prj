@@ -9,7 +9,7 @@ import { publicTicketMenu } from "@/lib/ticket-catalog";
 import { ticketMenuGroups, type TicketMenuGroup } from "@/lib/navigation";
 
 export async function Shell({ title, subtitle, children, admin = false }: { title: string; subtitle?: string; children: ReactNode; admin?: boolean }) {
-  const platform = platformConfig();
+  const platform = await platformConfig();
   const authenticated = admin || Boolean(await getAdmin());
   const counts = authenticated ? await ticketCounts() : null;
   let ticketGroups: TicketMenuGroup[] = ticketMenuGroups;
@@ -17,7 +17,7 @@ export async function Shell({ title, subtitle, children, admin = false }: { titl
   return <div className="app-shell">
     <aside className="sidebar">
       <Link href="/" className="brand" title={platform.name}>
-        <img className="brand-mark" src="/platform-icon.png" alt="" width={32} height={32}/>
+        <img className="brand-mark" src={platform.iconUrl} alt="" width={32} height={32}/>
         <span className="brand-name"><span className="brand-title">{platform.name}</span>{platform.subtitle && <small>{platform.subtitle}</small>}</span>
       </Link>
       <SidebarMenu admin={authenticated} pendingTickets={counts?.pending} ticketGroups={ticketGroups}/>

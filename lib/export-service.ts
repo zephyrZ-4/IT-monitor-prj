@@ -172,7 +172,7 @@ async function exportData(request: Request) {
 export async function buildExport(request: Request) {
   const { rows, notes } = await exportData(request);
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = platformConfig().name;
+  workbook.creator = (await platformConfig()).name;
   const divisor = request.unit === "TB" ? 1024 ** 4 : 1024 ** 3;
   for (const sheet of request.sheets) {
     const data = rows[sheet.key] ?? [];
