@@ -13,7 +13,7 @@ const groups: AdminNavGroup[] = [
   { label: "首页管理", items: [
     { id: "announcements", label: "平台公告" },
     { id: "docs", label: "使用文档" },
-    { id: "shortcuts", label: "常用入口" },
+    { id: "platforms", label: "内部研发平台" },
   ] },
   { label: "连接配置", items: [
     { id: "polarion", label: "Polarion 连接" },
@@ -21,7 +21,7 @@ const groups: AdminNavGroup[] = [
   ] },
 ];
 
-const homeSections = new Set<HomepageSection>(["announcements", "docs", "shortcuts"]);
+const homeSections = new Set<HomepageSection>(["announcements", "docs", "platforms"]);
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");

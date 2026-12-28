@@ -19,6 +19,14 @@ export async function initializeHomepage(db: PoolClient) {
       enabled BOOLEAN NOT NULL DEFAULT true,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS homepage_platforms (
+      id BIGSERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      sort INTEGER NOT NULL,
+      enabled BOOLEAN NOT NULL DEFAULT true,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS homepage_shortcuts (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       items JSONB NOT NULL DEFAULT '[]'::jsonb,

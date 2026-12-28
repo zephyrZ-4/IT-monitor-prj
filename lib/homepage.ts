@@ -23,14 +23,17 @@ export type HomepageAnnouncement = {
   pinned: boolean; publishedAt: string | null; updatedAt: string;
 };
 export type HomepageDoc = { id: string; title: string; url: string; sort: number; enabled: boolean };
+export type HomepagePlatform = HomepageDoc;
 export type HomepagePublic = {
   announcements: Pick<HomepageAnnouncement, "id" | "title" | "body" | "pinned" | "publishedAt">[];
   docs: Pick<HomepageDoc, "id" | "title" | "url">[];
+  platforms: Pick<HomepagePlatform, "id" | "title" | "url">[];
   shortcuts: { id: string; href: string; label: string }[];
 };
 export type HomepageAdmin = {
   announcements: HomepageAnnouncement[];
   docs: HomepageDoc[];
+  platforms: HomepagePlatform[];
   shortcuts: string[];
   catalog: HomepageShortcut[];
 };
@@ -52,13 +55,21 @@ function text(value: unknown, label: string, max: number) {
   return result;
 }
 
-export function normalizeDocUrl(value: unknown) {
-  if (typeof value !== "string" || !value.trim()) throw new Error("请填写 Docmost 分享链接");
+function normalizeHttpUrl(value: unknown, emptyMessage: string, invalidMessage: string) {
+  if (typeof value !== "string" || !value.trim()) throw new Error(emptyMessage);
   let url: URL;
   try { url = new URL(value.trim()); }
-  catch { throw new Error("分享链接须为完整的 HTTP 或 HTTPS 地址"); }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("分享链接须为完整的 HTTP 或 HTTPS 地址");
+  catch { throw new Error(invalidMessage); }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error(invalidMessage);
   return url.toString();
+}
+
+export function normalizeDocUrl(value: unknown) {
+  return normalizeHttpUrl(value, "请填写 Docmost 分享链接", "分享链接须为完整的 HTTP 或 HTTPS 地址");
+}
+
+export function normalizePlatformUrl(value: unknown) {
+  return normalizeHttpUrl(value, "请填写平台地址", "平台地址须为完整的 HTTP 或 HTTPS 地址");
 }
 
 export function normalizeShortcutIds(value: unknown, allowed: Iterable<string> = shortcutIds) {
@@ -98,15 +109,17 @@ function announcementRow(row: { id: string; title: string; body: string; status:
 export async function homepageAdmin(): Promise<HomepageAdmin> {
   await ensureSchema();
   const db = pool();
-  const [announcements, docs, shortcuts, catalog] = await Promise.all([
+  const [announcements, docs, platforms, shortcuts, catalog] = await Promise.all([
     db.query("SELECT id::text, title, body, status, pinned, published_at, updated_at FROM homepage_announcements ORDER BY pinned DESC, COALESCE(published_at, updated_at) DESC, id DESC"),
     db.query<HomepageDoc>("SELECT id::text, title, url, sort, enabled FROM homepage_docs ORDER BY sort, id"),
+    db.query<HomepagePlatform>("SELECT id::text, title, url, sort, enabled FROM homepage_platforms ORDER BY sort, id"),
     db.query<{ items: string[] }>("SELECT items FROM homepage_shortcuts WHERE id=1"),
     liveHomepageShortcutCatalog(),
   ]);
   return {
     announcements: announcements.rows.map(announcementRow),
     docs: docs.rows,
+    platforms: platforms.rows,
     shortcuts: parseShortcutItems(shortcuts.rows[0]?.items),
     catalog,
   };
@@ -118,6 +131,7 @@ export async function homepagePublic(): Promise<HomepagePublic> {
     announcements: sortPublicAnnouncements(admin.announcements.filter(item => item.status === "published")).slice(0, HOMEPAGE_ANNOUNCEMENT_LIMIT)
       .map(({ id, title, body, pinned, publishedAt }) => ({ id, title, body, pinned, publishedAt })),
     docs: admin.docs.filter(item => item.enabled).map(({ id, title, url }) => ({ id, title, url })),
+    platforms: admin.platforms.filter(item => item.enabled).map(({ id, title, url }) => ({ id, title, url })),
     shortcuts: resolveShortcuts(admin.shortcuts, admin.catalog),
   };
 }
@@ -182,6 +196,37 @@ export async function moveHomepageDoc(input: Record<string, unknown>) {
   const order = docs.map(item => item.id);
   [order[index], order[swap]] = [order[swap], order[index]];
   for (const [sort, docId] of order.entries()) await pool().query("UPDATE homepage_docs SET sort=$2, updated_at=now() WHERE id=$1", [docId, sort + 1]);
+  return homepageAdmin();
+}
+
+export async function saveHomepagePlatform(input: Record<string, unknown>) {
+  await ensureSchema();
+  const title = text(input.title, "平台名称", 80);
+  const url = normalizePlatformUrl(input.url);
+  const enabled = input.enabled !== false;
+  const id = typeof input.id === "string" && /^\d+$/.test(input.id) ? input.id : "";
+  if (id) {
+    const updated = await pool().query("UPDATE homepage_platforms SET title=$2, url=$3, enabled=$4, updated_at=now() WHERE id=$1 RETURNING id", [id, title, url, enabled]);
+    if (!updated.rowCount) throw new Error("平台不存在");
+    return homepageAdmin();
+  }
+  const sort = Number((await pool().query("SELECT COALESCE(MAX(sort),0)+1 AS sort FROM homepage_platforms")).rows[0].sort);
+  await pool().query("INSERT INTO homepage_platforms(title, url, sort, enabled) VALUES ($1,$2,$3,$4)", [title, url, sort, enabled]);
+  return homepageAdmin();
+}
+
+export async function moveHomepagePlatform(input: Record<string, unknown>) {
+  await ensureSchema();
+  const id = typeof input.id === "string" && /^\d+$/.test(input.id) ? input.id : "";
+  const direction = input.direction === "up" ? -1 : input.direction === "down" ? 1 : 0;
+  if (!id || !direction) throw new Error("平台排序无效");
+  const platforms = (await pool().query<{ id: string }>("SELECT id::text FROM homepage_platforms ORDER BY sort, id")).rows;
+  const index = platforms.findIndex(item => item.id === id);
+  const swap = index + direction;
+  if (index < 0 || swap < 0 || swap >= platforms.length) return homepageAdmin();
+  const order = platforms.map(item => item.id);
+  [order[index], order[swap]] = [order[swap], order[index]];
+  for (const [sort, platformId] of order.entries()) await pool().query("UPDATE homepage_platforms SET sort=$2, updated_at=now() WHERE id=$1", [platformId, sort + 1]);
   return homepageAdmin();
 }
 

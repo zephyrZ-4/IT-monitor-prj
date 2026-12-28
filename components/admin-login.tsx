@@ -21,8 +21,8 @@ export function AdminLogin({ approver = false }: { approver?: boolean }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "登录失败"); }
     finally { setBusy(false); }
   }
-  return <div className="card" style={{ maxWidth: 720, margin: "40px auto" }}><div className="card-head"><h2>{approver ? "审批人登录" : "管理员登录"}</h2></div><div className="card-body"><form onSubmit={submit} style={{ display: "grid", gap: 17 }}>
-    <div className="form-fields">
+  return <div className="card" style={{ maxWidth: 420, margin: "40px auto" }}><div className="card-head"><h2>{approver ? "审批人登录" : "管理员登录"}</h2></div><div className="card-body"><form onSubmit={submit} style={{ display: "grid", gap: 17 }}>
+    <div className="login-fields">
       <label className="field"><span>{approver ? "审批账号" : "管理员账号"}</span><input className="input" value={username} onChange={event => setUsername(event.target.value)} required autoComplete="username"/></label>
       <label className="field"><span>密码</span><input className="input" type="password" value={password} onChange={event => setPassword(event.target.value)} required autoComplete="current-password"/></label>
     </div>

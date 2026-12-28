@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clusterKeywordRedirect } from "../lib/homepage-route";
-import { homepageShortcutCatalog, normalizeDocUrl, normalizeShortcutIds, resolveShortcuts, sortPublicAnnouncements } from "../lib/homepage";
+import { homepageShortcutCatalog, normalizeDocUrl, normalizePlatformUrl, normalizeShortcutIds, resolveShortcuts, sortPublicAnnouncements } from "../lib/homepage";
 
 test("Docmost 分享链接保留路径和查询参数，并拒绝非 HTTP 地址", () => {
   assert.equal(normalizeDocUrl("http://docmost.local/share/abc?token=xyz"), "http://docmost.local/share/abc?token=xyz");
   assert.equal(normalizeDocUrl(" https://docs.local/s/1 "), "https://docs.local/s/1");
   for (const url of ["", "docmost.local/share", "javascript:alert(1)", "http://user:pass@docs.local/share"]) {
     assert.throws(() => normalizeDocUrl(url), /链接|地址/);
+  }
+});
+
+test("其他平台地址只接受完整的 HTTP 或 HTTPS 地址", () => {
+  assert.equal(normalizePlatformUrl(" http://rd.local/portal "), "http://rd.local/portal");
+  for (const url of ["", "rd.local", "javascript:alert(1)", "http://user:pass@rd.local"]) {
+    assert.throws(() => normalizePlatformUrl(url), /平台地址/);
   }
 });
 

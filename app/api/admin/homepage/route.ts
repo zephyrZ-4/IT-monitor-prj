@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdmin, sameOrigin } from "@/lib/auth";
-import { homepageAdmin, moveHomepageDoc, saveHomepageAnnouncement, saveHomepageDoc, saveHomepageShortcuts, setHomepageAnnouncementState } from "@/lib/homepage";
+import { homepageAdmin, moveHomepageDoc, moveHomepagePlatform, saveHomepageAnnouncement, saveHomepageDoc, saveHomepagePlatform, saveHomepageShortcuts, setHomepageAnnouncementState } from "@/lib/homepage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +19,8 @@ async function handle(request: NextRequest) {
     if (input.action === "setAnnouncement") return json(await setHomepageAnnouncementState(input));
     if (input.action === "saveDoc") return json(await saveHomepageDoc(input));
     if (input.action === "moveDoc") return json(await moveHomepageDoc(input));
+    if (input.action === "savePlatform") return json(await saveHomepagePlatform(input));
+    if (input.action === "movePlatform") return json(await moveHomepagePlatform(input));
     if (input.action === "saveShortcuts") return json(await saveHomepageShortcuts(input));
     throw new Error("首页配置操作无效");
   } catch (error) {

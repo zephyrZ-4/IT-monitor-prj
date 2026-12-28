@@ -5,7 +5,7 @@ import { formatDate } from "@/lib/format";
 import type { HomepageAdmin } from "@/lib/homepage";
 
 const statusLabel = { draft: "草稿", published: "已发布", unpublished: "已下架" } as const;
-export type HomepageSection = "announcements" | "docs" | "shortcuts";
+export type HomepageSection = "announcements" | "docs" | "platforms" | "shortcuts";
 
 export function HomepageSettings({ initial, section }: { initial: HomepageAdmin; section: HomepageSection }) {
   const [data, setData] = useState(initial);
@@ -21,6 +21,11 @@ export function HomepageSettings({ initial, section }: { initial: HomepageAdmin;
   const [docTitle, setDocTitle] = useState("");
   const [docUrl, setDocUrl] = useState("");
   const [docEnabled, setDocEnabled] = useState(true);
+  const [editingPlatform, setEditingPlatform] = useState(false);
+  const [platformId, setPlatformId] = useState("");
+  const [platformTitle, setPlatformTitle] = useState("");
+  const [platformUrl, setPlatformUrl] = useState("");
+  const [platformEnabled, setPlatformEnabled] = useState(true);
   const [shortcuts, setShortcuts] = useState(initial.shortcuts);
 
   async function submit(body: Record<string, unknown>, success: string) {
@@ -47,6 +52,10 @@ export function HomepageSettings({ initial, section }: { initial: HomepageAdmin;
     setEditingDoc(true); setDocId(item.id); setDocTitle(item.title); setDocUrl(item.url); setDocEnabled(item.enabled); setMessage(""); setError("");
   }
   function resetDoc() { setEditingDoc(false); setDocId(""); setDocTitle(""); setDocUrl(""); setDocEnabled(true); setMessage(""); setError(""); }
+  function editPlatform(item: HomepageAdmin["platforms"][number]) {
+    setEditingPlatform(true); setPlatformId(item.id); setPlatformTitle(item.title); setPlatformUrl(item.url); setPlatformEnabled(item.enabled); setMessage(""); setError("");
+  }
+  function resetPlatform() { setEditingPlatform(false); setPlatformId(""); setPlatformTitle(""); setPlatformUrl(""); setPlatformEnabled(true); setMessage(""); setError(""); }
   function toggleShortcut(id: string) {
     setShortcuts(current => current.includes(id) ? current.filter(item => item !== id) : current.length >= 4 ? current : [...current, id]);
   }
@@ -133,6 +142,43 @@ export function HomepageSettings({ initial, section }: { initial: HomepageAdmin;
           </div></td>
         </tr>)}</tbody>
       </table>{!data.docs.length && <div className="empty">还没有文档链接</div>}</div>
+    </>}
+    {section === "platforms" && <>
+      <div className="card-head"><div><h2>内部研发平台</h2><p className="muted">首页按这里的顺序显示已启用的研发平台入口，每条只需要名称和访问地址。</p></div>
+        {!editingPlatform && <button className="btn primary" type="button" disabled={busy} onClick={() => { setEditingPlatform(true); setPlatformId(""); setPlatformTitle(""); setPlatformUrl(""); setPlatformEnabled(true); setMessage(""); setError(""); }}>添加平台</button>}
+      </div>
+      {editingPlatform && <div className="card-body ticket-settings-feedback">
+        <form className="homepage-admin-form" onSubmit={async event => {
+          event.preventDefault();
+          if (await submit({ action: "savePlatform", id: platformId, title: platformTitle, url: platformUrl, enabled: platformEnabled }, platformId ? "平台已保存" : "平台已添加")) resetPlatform();
+        }}>
+          <div className="form-fields">
+            <label className="field"><span>平台名称</span><input className="input" value={platformTitle} maxLength={80} onChange={event => setPlatformTitle(event.target.value)} required/></label>
+            <label className="field"><span>访问地址</span><input className="input" value={platformUrl} maxLength={2048} onChange={event => setPlatformUrl(event.target.value)} placeholder="http://platform.example/" required/></label>
+          </div>
+          <label className="settings-checkbox"><input type="checkbox" checked={platformEnabled} onChange={event => setPlatformEnabled(event.target.checked)}/>在首页显示</label>
+          <div className="toolbar">
+            <button className="btn primary" type="submit" disabled={busy}>{platformId ? "保存平台" : "添加平台"}</button>
+            <button className="btn" type="button" onClick={resetPlatform}>取消</button>
+          </div>
+        </form>
+      </div>}
+      <div className="table-wrap"><table>
+        <thead><tr><th>平台名称</th><th>访问地址</th><th>状态</th><th>顺序</th><th>操作</th></tr></thead>
+        <tbody>{data.platforms.map((item, index) => <tr key={item.id}>
+          <td className="homepage-admin-title">{item.title}</td>
+          <td className="homepage-admin-url">{item.url}</td>
+          <td>{item.enabled ? "显示" : "已停用"}</td>
+          <td><div className="toolbar">
+            <button className="btn ticket-settings-move" type="button" disabled={busy || index === 0} onClick={() => submit({ action: "movePlatform", id: item.id, direction: "up" }, "平台顺序已更新")}>↑</button>
+            <button className="btn ticket-settings-move" type="button" disabled={busy || index === data.platforms.length - 1} onClick={() => submit({ action: "movePlatform", id: item.id, direction: "down" }, "平台顺序已更新")}>↓</button>
+          </div></td>
+          <td><div className="toolbar">
+            <button className="btn" type="button" disabled={busy} onClick={() => editPlatform(item)}>编辑</button>
+            <button className="btn" type="button" disabled={busy} onClick={() => submit({ action: "savePlatform", id: item.id, title: item.title, url: item.url, enabled: !item.enabled }, item.enabled ? "平台已停用" : "平台已启用")}>{item.enabled ? "停用" : "启用"}</button>
+          </div></td>
+        </tr>)}</tbody>
+      </table>{!data.platforms.length && <div className="empty">还没有内部研发平台</div>}</div>
     </>}
     {section === "shortcuts" && <>
       <div className="card-head"><div><h2>常用入口</h2><p className="muted">最多选择 4 个，按下方顺序显示在首页。</p></div></div>

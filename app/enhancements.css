@@ -110,6 +110,8 @@
 .ticket-applicant-fields,
 .ticket-item-fields,
 .ticket-form-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 16px; min-width:0; }
+.login-fields { display:grid; gap:12px; }
+.login-fields .input { width:100%; min-width:0; }
 .ticket-applicant-fields { gap:8px 12px; }
 .form-fields .field,
 .ticket-applicant-fields .field,
@@ -186,9 +188,12 @@ form > .form-fields { margin-bottom:12px; }
   .ticket-applicant-row .ticket-applicant-fields { grid-column:1 / -1; grid-row:2; }
 }
 .home-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
-.home-panel { margin-bottom:18px; }
+.home-panel { margin-bottom:18px; height:240px; display:flex; flex-direction:column; }
+.home-grid .home-panel { margin-bottom:0; }
+.home-panel .card-head { flex:none; }
 .home-panel .card-head p { margin:4px 0 0; font-size:13px; font-weight:400; }
-.home-panel .card-body { min-height:148px; }
+.home-panel .card-body { flex:1; min-height:0; overflow:auto; }
+.home-platforms .home-shortcuts { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .home-list,.home-docs { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .home-announcement { border-bottom:1px solid #eef0f3; padding-bottom:10px; }
 .home-announcement:last-child { border-bottom:0; padding-bottom:0; }
@@ -198,7 +203,7 @@ form > .form-fields { margin-bottom:12px; }
 .home-announcement-title:focus-visible { outline:2px solid #409eff; outline-offset:2px; }
 .home-announcement-body { margin:10px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
 .home-docs a { overflow-wrap:anywhere; }
-.home-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.home-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-content:start; }
 .home-shortcut { display:flex; align-items:center; min-height:52px; padding:12px 16px; border:1px solid #e5e9ef; background:#f8fbff; color:#2179cf; overflow-wrap:anywhere; }
 .home-shortcut:hover,.home-shortcut:focus-visible { border-color:#409eff; background:#ecf5ff; }
 .homepage-admin-form { display:grid; gap:14px; margin-bottom:18px; }
@@ -208,5 +213,5 @@ form > .form-fields { margin-bottom:12px; }
 .homepage-shortcut-order { display:grid; gap:8px; margin:0 0 16px; padding:0; list-style:none; }
 .homepage-shortcut-order li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid #eef0f3; }
 @media (max-width:700px) {
-  .home-grid,.home-shortcuts,.homepage-shortcut-picks { grid-template-columns:1fr; }
+  .home-grid,.home-shortcuts,.home-platforms .home-shortcuts,.homepage-shortcut-picks { grid-template-columns:1fr; }
 }
