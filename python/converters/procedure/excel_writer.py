@@ -34,6 +34,10 @@ def _line_estimate(value: str, width: int) -> int:
 def write_xlsx(document: ConversionDocument, destination: Path) -> None:
     headers = BASE_HEADERS + (["图片配置", "合格判据附注", "附注图片配置"] if document.include_images else [])
     column_widths = BASE_COLUMN_WIDTHS + ([48, 62, 48] if document.include_images else [])
+    text_notes = not document.include_images and any(function.notes for function in document.functions)
+    if text_notes:
+        headers.append("合格判据附注")
+        column_widths.append(62)
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "规程转换"
@@ -84,12 +88,14 @@ def write_xlsx(document: ConversionDocument, destination: Path) -> None:
             )
             if len(note_image_payload) > 32767:
                 raise ExcelWriteError("NOTE_IMAGE_CONFIG_TOO_LARGE", f"验证功能 {function.source_number} 的附注图片配置超过 Excel 单元格上限。")
-        if document.include_images and len(note_text) > 32767:
+        if len(note_text) > 32767:
             raise ExcelWriteError("NOTE_TEXT_TOO_LARGE", f"验证功能 {function.source_number} 的合格判据附注超过 Excel 单元格上限。")
         for step in steps:
             if row == start_row:
                 for column, value in enumerate(base_values, 1):
                     sheet.cell(row, column, value)
+                if text_notes:
+                    sheet.cell(row, 10, note_text)
                 if document.include_images:
                     sheet.cell(row, 11, note_text)
                     sheet.cell(row, 12, note_image_payload)
@@ -113,6 +119,8 @@ def write_xlsx(document: ConversionDocument, destination: Path) -> None:
         if end_row > start_row:
             for column in range(1, 8):
                 sheet.merge_cells(start_row=start_row, start_column=column, end_row=end_row, end_column=column)
+            if text_notes:
+                sheet.merge_cells(start_row=start_row, start_column=10, end_row=end_row, end_column=10)
             if document.include_images:
                 for column in range(11, 13):
                     sheet.merge_cells(start_row=start_row, start_column=column, end_row=end_row, end_column=column)
