@@ -1,0 +1,182 @@
+.page-heading {
+  background: #fff;
+  border: 1px solid #e5e9ef;
+  border-left: 4px solid #409eff;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+}
+.page-heading h1 { color: #263445; }
+.sidebar { box-shadow: inset -1px 0 0 #1c2836; }
+.brand { background: #223040; }
+.sidebar-foot {
+  border-top: 1px solid #334355;
+  background: #223040;
+}
+.sidebar-module[open] > .sidebar-module-title {
+  background: #2d3d50;
+  color: #fff;
+}
+.side-link[aria-current=page] { background: #1f4f86; }
+.topbar {
+  border-bottom: 1px solid #dce3ec;
+  box-shadow: 0 1px 0 #e7eaf0;
+}
+.crumb { color: #4d5966; }
+.card {
+  border-color: #dce3ec;
+  box-shadow: 0 1px 3px rgba(38, 52, 69, .06);
+}
+.card-head {
+  background: #f5f9fd;
+  border-bottom-color: #e3ebf3;
+}
+.card-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #263445;
+}
+.card-head h2::before {
+  content: "";
+  width: 4px;
+  height: 14px;
+  background: #409eff;
+  flex: none;
+}
+.card-head-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.card-head-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  background: #ecf5ff;
+  color: #409eff;
+}
+.card-head-icon .nav-icon { width: 18px; height: 18px; color: #409eff; }
+.card-head:has(.card-head-icon) h2::before { display: none; }
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #263445;
+}
+.section-title::before {
+  content: "";
+  width: 4px;
+  height: 14px;
+  background: #409eff;
+  flex: none;
+}
+th {
+  background: #eef4fb;
+  color: #263445;
+  border-bottom-color: #d9e4f0;
+}
+tbody tr:nth-child(even) { background: #f7fafc; }
+tbody tr:hover { background: #ecf5ff; }
+.table-pagination { background: #f7fafc; }
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 120px;
+  background: #f7fafc;
+  color: #606b78;
+}
+.empty::before {
+  content: "";
+  width: 34px;
+  height: 34px;
+  background: #ecf5ff;
+  border: 1px solid #d9ecff;
+  box-shadow: inset 0 0 0 9px #f7fafc;
+}
+.card-body > .empty,
+.home-panel .empty { height: 100%; }
+.field > span,
+.field > label {
+  font-weight: 600;
+  color: #4d5966;
+}
+.input, .select, .textarea {
+  background: #fbfcfe;
+  border-color: #d5dee8;
+}
+.btn:not(.primary):not(.danger) { background: #f5f7fa; }
+.btn.primary { box-shadow: inset 0 -1px 0 rgba(38, 52, 69, .12); }
+.notice { border-left: 4px solid #409eff; }
+.notice.warning { border-left-color: #e6a23c; }
+.notice.error { border-left-color: #f56c6c; }
+.tag { border: 1px solid #d9f0c8; }
+.tag.warning { border-color: #f5dab1; }
+.tag.danger { border-color: #f5c6c6; }
+.tag.info { border-color: #e4e7ed; }
+.ticket-item {
+  background: #fff;
+  border-left: 3px solid #409eff;
+}
+.ticket-item-head {
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #eef0f3;
+}
+.detail-list > div {
+  padding: 12px 14px;
+  background: #f7fafc;
+  border: 1px solid #e8eef5;
+}
+.detail-list dd { color: #263445; }
+.stat-card {
+  border-left: 3px solid #409eff;
+  box-shadow: 0 1px 3px rgba(38, 52, 69, .06);
+}
+.stat-card:nth-child(2) { border-left-color: #36b37e; }
+.stat-card:nth-child(3) { border-left-color: #8f69d5; }
+.stat-card:nth-child(4) { border-left-color: #e6a23c; }
+.stat-icon .nav-icon { width: 22px; height: 22px; color: inherit; }
+.analysis-tabs {
+  border: 1px solid #e5e9ef;
+  border-bottom-color: #dfe5ec;
+}
+.analysis-metric { box-shadow: 0 1px 3px rgba(38, 52, 69, .06); }
+.home-shortcut {
+  gap: 10px;
+  background: #f5f9fd;
+  border-color: #d9e6f5;
+}
+.home-shortcut .nav-icon {
+  width: 18px;
+  height: 18px;
+  color: #409eff;
+}
+.home-panel .card-body { background: #fbfcfe; }
+.home-docs li {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #e8eef5;
+}
+.home-announcement {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #e8eef5;
+  border-bottom: 1px solid #e8eef5;
+}
+.home-announcement:last-child { padding-bottom: 10px; }
+.login-fields .field > span { color: #4d5966; }
+.footer {
+  border-top: 1px solid #e5e9ef;
+  background: #fff;
+}
+@media (max-width: 700px) {
+  .page-heading { padding: 14px 16px; }
+  .card-head-icon { width: 32px; height: 32px; }
+  .detail-list > div { padding: 10px 12px; }
+}

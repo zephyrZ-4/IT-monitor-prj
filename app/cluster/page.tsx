@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Shell } from "@/components/shell";
+import { NavIcon } from "@/components/nav-icon";
 import { UserTable } from "@/components/user-table";
 import { ExportPanel } from "@/components/export-panel";
 import { queryValue, type AnalysisQuery } from "@/lib/activity";
@@ -14,10 +15,10 @@ export default async function ClusterOverview({ searchParams }: { searchParams: 
   return <Shell title="数据总览" subtitle="软件用户、存储用量与配额统一查询">
     {!data.batch ? <div className="card"><div className="empty">尚无导入数据。请管理员先上传三份文件。<p><Link className="link" href="/admin">前往管理员页面</Link></p></div></div> : <>
       <div className="stats">
-        <div className="stat-card"><span className="stat-icon">♙</span><div><div className="stat-label">软件用户</div><div className="stat-value">{data.stats.users}</div><div className="stat-note">最新批次账号数</div></div></div>
-        <div className="stat-card"><span className="stat-icon green">▰</span><div><div className="stat-label">Data 已用</div><div className="stat-value">{formatBytes(data.stats.dataUsed, "TB")}</div><div className="stat-note">已关联账号合计</div></div></div>
-        <div className="stat-card"><span className="stat-icon purple">▰</span><div><div className="stat-label">Home 已用</div><div className="stat-value">{formatBytes(data.stats.homeUsed, "TB")}</div><div className="stat-note">已关联账号合计</div></div></div>
-        <div className="stat-card"><span className="stat-icon orange">!</span><div><div className="stat-label">接近或超过限额</div><div className="stat-value">{data.stats.nearLimit}</div><div className="stat-note">任一目录使用率 ≥ 80%</div></div></div>
+        <div className="stat-card"><span className="stat-icon"><NavIcon name="user"/></span><div><div className="stat-label">软件用户</div><div className="stat-value">{data.stats.users}</div><div className="stat-note">最新批次账号数</div></div></div>
+        <div className="stat-card"><span className="stat-icon green"><NavIcon name="server"/></span><div><div className="stat-label">Data 已用</div><div className="stat-value">{formatBytes(data.stats.dataUsed, "TB")}</div><div className="stat-note">已关联账号合计</div></div></div>
+        <div className="stat-card"><span className="stat-icon purple"><NavIcon name="folder"/></span><div><div className="stat-label">Home 已用</div><div className="stat-value">{formatBytes(data.stats.homeUsed, "TB")}</div><div className="stat-note">已关联账号合计</div></div></div>
+        <div className="stat-card"><span className="stat-icon orange"><NavIcon name="warning"/></span><div><div className="stat-label">接近或超过限额</div><div className="stat-value">{data.stats.nearLimit}</div><div className="stat-note">任一目录使用率 ≥ 80%</div></div></div>
       </div>
       <div className="notice">最新导入：{formatDate(data.batch.imported_at)} · {data.batch.user_count} 个用户 · {data.batch.warnings.length} 条导入提示。容量按 1024 进制换算。</div>
       <div className="card"><div className="card-head"><h2>查询筛选</h2><span className="muted">按账号、姓名、部门或实际使用人查找</span></div><div className="card-body"><form method="get" action="/cluster"><div className="form-fields"><label className="field"><span>关键词</span><input className="input" name="q" defaultValue={q} maxLength={200} placeholder="请输入关键词"/></label></div><div className="toolbar"><button className="btn primary" type="submit">查询</button><Link className="btn" href="/cluster">重置</Link></div></form></div></div>
