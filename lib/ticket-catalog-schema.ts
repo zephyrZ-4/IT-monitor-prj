@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { NAV_ICON_NAMES, normalizeNavIcon } from "@/lib/nav-icons";
 import { ticketCategories } from "@/lib/ticket-types";
 
 export async function initializeTicketCatalog(db: PoolClient) {
@@ -6,7 +7,7 @@ export async function initializeTicketCatalog(db: PoolClient) {
     CREATE TABLE IF NOT EXISTS ticket_catalog_categories (
       id TEXT PRIMARY KEY,
       label TEXT NOT NULL,
-      icon TEXT NOT NULL DEFAULT '▤',
+      icon TEXT NOT NULL DEFAULT 'ticket',
       sort INTEGER NOT NULL,
       enabled BOOLEAN NOT NULL DEFAULT true,
       builtin BOOLEAN NOT NULL DEFAULT false,
@@ -32,6 +33,8 @@ export async function initializeTicketCatalog(db: PoolClient) {
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS template_id TEXT;
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS template_version INTEGER;
     ALTER TABLE tickets ADD COLUMN IF NOT EXISTS form_values JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE ticket_templates ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'ticket';
+    ALTER TABLE ticket_catalog_categories ALTER COLUMN icon SET DEFAULT 'ticket';
   `);
   const builtins = Object.entries(ticketCategories) as [string, { label: string; icon: string }][];
   for (const [index, [id, category]] of builtins.entries()) {
@@ -42,4 +45,17 @@ export async function initializeTicketCatalog(db: PoolClient) {
       [id, category.label, category.icon, index + 1],
     );
   }
+  const categories = (await db.query<{ id: string; icon: string }>("SELECT id,icon FROM ticket_catalog_categories")).rows;
+  for (const category of categories) {
+    const icon = normalizeNavIcon(category.icon) ?? (category.id === "cluster" ? "server" : category.id === "polarion" ? "document" : "folder");
+    if (icon !== category.icon) await db.query("UPDATE ticket_catalog_categories SET icon=$2 WHERE id=$1", [category.id, icon]);
+  }
+  const templates = (await db.query<{ id: string; icon: string }>("SELECT id,icon FROM ticket_templates")).rows;
+  for (const template of templates) {
+    const icon = normalizeNavIcon(template.icon) ?? "ticket";
+    if (icon !== template.icon) await db.query("UPDATE ticket_templates SET icon=$2 WHERE id=$1", [template.id, icon]);
+  }
+  const valid = NAV_ICON_NAMES as readonly string[];
+  await db.query("UPDATE ticket_catalog_categories SET icon='folder' WHERE NOT (icon = ANY($1::text[]))", [valid]);
+  await db.query("UPDATE ticket_templates SET icon='ticket' WHERE NOT (icon = ANY($1::text[]))", [valid]);
 }

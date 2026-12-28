@@ -1,19 +1,19 @@
 export const ticketCategories = {
-  cluster: { label: "集群", icon: "◫" },
-  polarion: { label: "Polarion", icon: "▦" },
+  cluster: { label: "集群", icon: "server" },
+  polarion: { label: "Polarion", icon: "document" },
 } as const;
 export type TicketCategory = keyof typeof ticketCategories;
 
 export const ticketTypes = {
-  "opinion-access": { label: "意见填写工单", category: "polarion", href: "/tickets/opinion", icon: "✎", hasItems: false, legacy: false },
-  "cluster-user-change": { label: "信息变更", category: "cluster", href: "/tickets/cluster/user-change", icon: "♙", hasItems: true, legacy: false },
-  "cluster-account": { label: "账号申请", category: "cluster", href: "/tickets/cluster/account-application", icon: "＋", hasItems: false, legacy: false },
-  "cluster-adjustment": { label: "资源调整", category: "cluster", href: "/tickets/new", icon: "▤", hasItems: false, legacy: false },
-  "cluster-problem": { label: "问题处理", category: "cluster", href: "/tickets/cluster/problem-handling", icon: "☑", hasItems: false, legacy: false },
-  "polarion-user": { label: "用户申请", category: "polarion", href: "/tickets/polarion", icon: "♙", hasItems: false, legacy: false },
-  "polarion-password": { label: "密码找回", category: "polarion", href: "/tickets/polarion/password-recovery", icon: "⚿", hasItems: false, legacy: false },
-  "polarion-work": { label: "工作处理", category: "polarion", href: "/tickets/polarion/work-handling", icon: "☑", hasItems: false, legacy: false },
-  "cluster-resource": { label: "资源工单（历史）", category: "cluster", href: "/tickets/new", icon: "▤", hasItems: true, legacy: true },
+  "opinion-access": { label: "意见填写工单", category: "polarion", href: "/tickets/opinion", icon: "edit", hasItems: false, legacy: false },
+  "cluster-user-change": { label: "信息变更", category: "cluster", href: "/tickets/cluster/user-change", icon: "change", hasItems: true, legacy: false },
+  "cluster-account": { label: "账号申请", category: "cluster", href: "/tickets/cluster/account-application", icon: "account", hasItems: false, legacy: false },
+  "cluster-adjustment": { label: "资源调整", category: "cluster", href: "/tickets/new", icon: "resource", hasItems: false, legacy: false },
+  "cluster-problem": { label: "问题处理", category: "cluster", href: "/tickets/cluster/problem-handling", icon: "issue", hasItems: false, legacy: false },
+  "polarion-user": { label: "用户申请", category: "polarion", href: "/tickets/polarion", icon: "user", hasItems: false, legacy: false },
+  "polarion-password": { label: "密码找回", category: "polarion", href: "/tickets/polarion/password-recovery", icon: "password", hasItems: false, legacy: false },
+  "polarion-work": { label: "工作处理", category: "polarion", href: "/tickets/polarion/work-handling", icon: "work", hasItems: false, legacy: false },
+  "cluster-resource": { label: "资源工单（历史）", category: "cluster", href: "/tickets/new", icon: "resource", hasItems: true, legacy: true },
 } as const;
 
 export type TicketType = keyof typeof ticketTypes;

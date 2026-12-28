@@ -71,7 +71,24 @@
 .sidebar-submodule-title::-webkit-details-marker { display:none; }
 .sidebar-submodule-title:hover,.sidebar-submodule-title:focus-visible { background:#34465a; color:#fff; }
 .sidebar-submodule-label { display:flex; align-items:center; gap:13px; }
-.sidebar-submodule-label > span { width:20px; text-align:center; font-size:17px; color:#9caec1; }
+.nav-icon { width:18px; height:18px; flex:none; color:#9caec1; display:block; }
+.catalog-icon { display:inline-flex; align-items:center; gap:8px; }
+.catalog-icon .nav-icon,
+.icon-picker .nav-icon { color:#4b5d73; }
+.icon-create-form { display:grid; gap:12px; }
+.icon-edit-block { display:grid; gap:10px; min-width:220px; }
+.icon-picker { position:relative; display:inline-block; }
+.icon-picker-trigger { display:inline-flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; border:1px solid #dcdfe6; border-radius:6px; background:#fff; color:#303133; font-size:13px; }
+.icon-picker-action { color:#657486; }
+.icon-picker-panel { position:absolute; z-index:20; top:calc(100% + 8px); left:0; display:flex; flex-wrap:wrap; gap:8px; width:min(640px,80vw); max-height:280px; overflow:auto; padding:12px; border:1px solid #e5e7eb; border-radius:12px; background:#fff; box-shadow:0 10px 30px rgba(17,24,39,.08); }
+.icon-picker-panel button { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:6px 8px; border:1px solid #dcdfe6; border-radius:6px; background:#fff; color:#303133; font-size:12px; }
+.icon-picker-trigger:hover,.icon-picker-panel button:hover,.icon-picker-panel button[aria-pressed=true] { border-color:#409eff; background:#ecf5ff; color:#2179cf; }
+.icon-picker-trigger:hover .nav-icon,.icon-picker-panel button[aria-pressed=true] .nav-icon,.icon-picker-panel button:hover .nav-icon { color:#2179cf; }
+.icon-picker button:disabled { opacity:.6; cursor:not-allowed; }
+.side-link:hover .nav-icon,
+.side-link[aria-current=page] .nav-icon,
+.sidebar-submodule-title:hover .nav-icon,
+.sidebar-submodule-title:focus-visible .nav-icon { color:#fff; }
 .sidebar-submodule[open] > summary .sidebar-caret { transform:rotate(90deg); }
 .sidebar-subnav { gap:0; background:#223040; }
 .sidebar-subnav .side-link { padding-left:44px; }

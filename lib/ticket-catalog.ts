@@ -1,4 +1,5 @@
 import { ensureSchema, pool } from "@/lib/db";
+import { boundedNavIcon, normalizeNavIcon } from "@/lib/nav-icons";
 import { ticketTypes, ticketTypeEntries, type TicketType } from "@/lib/ticket-types";
 import { emptyTemplateDraft, newCategoryId, newTemplateId, validateTemplateDraft, type TemplateDraft, type TemplateSnapshot } from "@/lib/ticket-template";
 import { saveApprovalPolicy } from "@/lib/approval-settings";
@@ -7,7 +8,7 @@ import { assertMailRule, saveMailRule } from "@/lib/mail-settings";
 
 export type CatalogCategory = { id: string; label: string; icon: string; sort: number; enabled: boolean; builtin: boolean };
 export type CatalogTemplate = {
-  id: string; categoryId: string; name: string; status: "draft" | "published" | "disabled";
+  id: string; categoryId: string; name: string; icon: string; status: "draft" | "published" | "disabled";
   draft: TemplateDraft; publishedVersion: number | null; sort: number;
 };
 export type PublicTicketLink = { href: string; label: string; icon: string; type: string };
@@ -19,19 +20,20 @@ function parseDraft(value: unknown): TemplateDraft {
   catch { return emptyTemplateDraft(); }
 }
 
-function templateRow(row: { id: string; category_id: string; name: string; status: CatalogTemplate["status"]; draft: unknown; published_version: number | null; sort: number }): CatalogTemplate {
-  return { id: row.id, categoryId: row.category_id, name: row.name, status: row.status, draft: parseDraft(row.draft), publishedVersion: row.published_version, sort: row.sort };
+function templateRow(row: { id: string; category_id: string; name: string; icon: string; status: CatalogTemplate["status"]; draft: unknown; published_version: number | null; sort: number }): CatalogTemplate {
+  return { id: row.id, categoryId: row.category_id, name: row.name, icon: normalizeNavIcon(row.icon) ?? "ticket", status: row.status, draft: parseDraft(row.draft), publishedVersion: row.published_version, sort: row.sort };
 }
 
 export async function catalogCategories() {
   await ensureSchema();
-  return (await pool().query<CatalogCategory>("SELECT id,label,icon,sort,enabled,builtin FROM ticket_catalog_categories ORDER BY sort,id")).rows;
+  return (await pool().query<CatalogCategory>("SELECT id,label,icon,sort,enabled,builtin FROM ticket_catalog_categories ORDER BY sort,id")).rows
+    .map(category => ({ ...category, icon: normalizeNavIcon(category.icon) ?? (category.id === "cluster" ? "server" : category.id === "polarion" ? "document" : "folder") }));
 }
 
 export async function catalogTemplates() {
   await ensureSchema();
-  return (await pool().query<{ id: string; category_id: string; name: string; status: CatalogTemplate["status"]; draft: unknown; published_version: number | null; sort: number }>(
-    "SELECT id,category_id,name,status,draft,published_version,sort FROM ticket_templates ORDER BY sort,id",
+  return (await pool().query<{ id: string; category_id: string; name: string; icon: string; status: CatalogTemplate["status"]; draft: unknown; published_version: number | null; sort: number }>(
+    "SELECT id,category_id,name,icon,status,draft,published_version,sort FROM ticket_templates ORDER BY sort,id",
   )).rows.map(templateRow);
 }
 
@@ -50,7 +52,7 @@ export async function publicTicketMenu(): Promise<PublicTicketGroup[]> {
     const builtin = ticketTypeEntries.filter(([, entry]) => !entry.legacy && entry.category === category.id)
       .map(([id, entry]) => ({ href: entry.href, label: entry.label, icon: entry.icon, type: id }));
     const published = templates.filter(item => item.categoryId === category.id && item.status === "published")
-      .map(item => ({ href: "/tickets/form/" + item.id, label: item.name, icon: "▤", type: item.id }));
+      .map(item => ({ href: "/tickets/form/" + item.id, label: item.name, icon: item.icon, type: item.id }));
     return { id: category.id, label: category.label, icon: category.icon, links: [...builtin, ...published] };
   }).filter(group => group.links.length);
 }
@@ -93,11 +95,14 @@ export async function saveCatalogCategory(input: Record<string, unknown>) {
   const label = boundedName(input.label, "分类名称");
   const id = typeof input.id === "string" ? input.id : "";
   if (id) {
-    const updated = await pool().query("UPDATE ticket_catalog_categories SET label=$2, updated_at=now() WHERE id=$1 RETURNING id", [id, label]);
-    if (!updated.rowCount) throw new Error("分类不存在");
+    const current = (await pool().query<{ icon: string }>("SELECT icon FROM ticket_catalog_categories WHERE id=$1", [id])).rows[0];
+    if (!current) throw new Error("分类不存在");
+    const icon = input.icon === undefined ? (normalizeNavIcon(current.icon) ?? "folder") : boundedNavIcon(input.icon, "folder");
+    await pool().query("UPDATE ticket_catalog_categories SET label=$2, icon=$3, updated_at=now() WHERE id=$1", [id, label, icon]);
   } else {
+    const icon = boundedNavIcon(input.icon, "folder");
     const sort = Number((await pool().query("SELECT COALESCE(MAX(sort),0)+1 AS sort FROM ticket_catalog_categories")).rows[0].sort);
-    await pool().query("INSERT INTO ticket_catalog_categories(id,label,icon,sort,enabled,builtin) VALUES ($1,$2,'▤',$3,true,false)", [newCategoryId(), label, sort]);
+    await pool().query("INSERT INTO ticket_catalog_categories(id,label,icon,sort,enabled,builtin) VALUES ($1,$2,$3,$4,true,false)", [newCategoryId(), label, icon, sort]);
   }
   return adminTicketCatalog();
 }
@@ -130,10 +135,11 @@ export async function createTicketTemplate(input: Record<string, unknown>) {
   await ensureSchema();
   const name = boundedName(input.name, "工单名称");
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
+  const icon = boundedNavIcon(input.icon, "ticket");
   if (!(await pool().query("SELECT 1 FROM ticket_catalog_categories WHERE id=$1", [categoryId])).rowCount) throw new Error("请选择有效的工单分类");
   const id = newTemplateId();
   const sort = Number((await pool().query("SELECT COALESCE(MAX(sort),0)+1 AS sort FROM ticket_templates WHERE category_id=$1", [categoryId])).rows[0].sort);
-  await pool().query("INSERT INTO ticket_templates(id,category_id,name,status,draft,sort) VALUES ($1,$2,$3,'draft',$4::jsonb,$5)", [id, categoryId, name, JSON.stringify(emptyTemplateDraft()), sort]);
+  await pool().query("INSERT INTO ticket_templates(id,category_id,name,icon,status,draft,sort) VALUES ($1,$2,$3,$4,'draft',$5::jsonb,$6)", [id, categoryId, name, icon, JSON.stringify(emptyTemplateDraft()), sort]);
   return { ...(await adminTicketCatalog()), createdId: id };
 }
 
@@ -144,9 +150,12 @@ export async function saveTicketTemplateDraft(input: Record<string, unknown>) {
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : "";
   const draft = validateTemplateDraft(input.draft);
   if (!(await pool().query("SELECT 1 FROM ticket_catalog_categories WHERE id=$1", [categoryId])).rowCount) throw new Error("请选择有效的工单分类");
+  const current = (await pool().query<{ icon: string }>("SELECT icon FROM ticket_templates WHERE id=$1", [id])).rows[0];
+  if (!current) throw new Error("工单模板不存在");
+  const icon = input.icon === undefined ? (normalizeNavIcon(current.icon) ?? "ticket") : boundedNavIcon(input.icon, "ticket");
   const updated = await pool().query(
-    "UPDATE ticket_templates SET name=$2, category_id=$3, draft=$4::jsonb, updated_at=now() WHERE id=$1 RETURNING id",
-    [id, name, categoryId, JSON.stringify(draft)],
+    "UPDATE ticket_templates SET name=$2, category_id=$3, icon=$4, draft=$5::jsonb, updated_at=now() WHERE id=$1 RETURNING id",
+    [id, name, categoryId, icon, JSON.stringify(draft)],
   );
   if (!updated.rowCount) throw new Error("工单模板不存在");
   return adminTicketCatalog();
@@ -168,13 +177,14 @@ export async function publishTicketTemplate(input: Record<string, unknown>) {
   const draft = validateTemplateDraft(input.draft ?? current.draft);
   const name = input.name === undefined ? current.name : boundedName(input.name, "工单名称");
   const categoryId = typeof input.categoryId === "string" ? input.categoryId : current.categoryId;
+  const icon = input.icon === undefined ? current.icon : boundedNavIcon(input.icon, "ticket");
   if (draft.mail.enabled) await assertMailRule({ enabled: true, recipients: draft.mail.recipientIds });
   const snapshot: TemplateSnapshot = { ...draft, name, categoryId };
   const version = (current.publishedVersion ?? 0) + 1;
   const db = await pool().connect();
   try {
     await db.query("BEGIN");
-    await db.query("UPDATE ticket_templates SET name=$2, category_id=$3, draft=$4::jsonb, status='published', published_version=$5, updated_at=now() WHERE id=$1", [id, name, categoryId, JSON.stringify(draft), version]);
+    await db.query("UPDATE ticket_templates SET name=$2, category_id=$3, icon=$4, draft=$5::jsonb, status='published', published_version=$6, updated_at=now() WHERE id=$1", [id, name, categoryId, icon, JSON.stringify(draft), version]);
     await db.query("INSERT INTO ticket_template_versions(template_id,version,snapshot) VALUES ($1,$2,$3::jsonb)", [id, version, JSON.stringify(snapshot)]);
     await db.query("COMMIT");
   } catch (error) {

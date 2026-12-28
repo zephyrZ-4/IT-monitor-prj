@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { IconPicker } from "@/components/icon-picker";
 import { approvalModes, type ApproverAccount } from "@/lib/approval-types";
+import { resolveNavIcon, type NavIconName } from "@/lib/nav-icons";
 import { emptyTemplateDraft, newFieldId, TEMPLATE_FIELD_TYPES, type TemplateDraft, type TemplateField, type TemplateFieldType } from "@/lib/ticket-template";
 import type { CatalogCategory, CatalogTemplate } from "@/lib/ticket-catalog";
 import type { OaRecipient } from "@/lib/oa-mail";
@@ -23,6 +25,7 @@ export function TicketTemplateEditor({ template, categories, accounts, recipient
   const router = useRouter();
   const [step, setStep] = useState<Step>(initialStep);
   const [name, setName] = useState(template.name);
+  const [icon, setIcon] = useState<NavIconName>(resolveNavIcon(template.icon, "/tickets/form/" + template.id));
   const [categoryId, setCategoryId] = useState(template.categoryId);
   const [draft, setDraft] = useState<TemplateDraft>(template.draft ?? emptyTemplateDraft());
   const [status, setStatus] = useState(template.status);
@@ -48,7 +51,7 @@ export function TicketTemplateEditor({ template, categories, accounts, recipient
   async function submit(action: "saveTemplate" | "publishTemplate" | "disableTemplate") {
     setBusy(true); setMessage(""); setError("");
     try {
-      const response = await fetch("/api/admin/ticket-catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id: template.id, name, categoryId, draft }) });
+      const response = await fetch("/api/admin/ticket-catalog", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, id: template.id, name, icon, categoryId, draft }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "保存失败");
       if (action === "publishTemplate") { setStatus("published"); setPublished(true); }
@@ -73,6 +76,7 @@ export function TicketTemplateEditor({ template, categories, accounts, recipient
         {step === "basic" && <>
           <label className="field"><span>工单名称</span><input className="input" value={name} maxLength={40} onChange={event => setName(event.target.value)}/></label>
           <label className="field"><span>分类</span><select className="select" value={categoryId} onChange={event => setCategoryId(event.target.value)}>{categories.map(category => <option key={category.id} value={category.id}>{category.label}{category.enabled ? "" : "（已停用）"}</option>)}</select></label>
+          <div className="field"><span>侧栏图标</span><IconPicker value={icon} onChange={setIcon} disabled={busy}/></div>
         </>}
         {step === "fields" && <section>
           <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 12 }}><h3 className="section-title" style={{ margin: 0 }}>表单字段</h3>
