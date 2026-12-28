@@ -3,7 +3,6 @@ import { platformConfig } from "@/lib/platform-config";
 import "./globals.css";
 import "./analysis.css";
 import "./enhancements.css";
-import "./bento.css";
 
 export const dynamic = "force-dynamic";
 
