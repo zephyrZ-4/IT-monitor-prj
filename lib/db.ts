@@ -10,12 +10,14 @@ import { initializePlatformBranding } from "./platform-schema";
 import { initializeTicketCatalog } from "./ticket-catalog-schema";
 import { approvalSchema } from "./approval-schema";
 import { notificationSchema } from "./notification-schema";
+import { svnSchema } from "./svn/schema";
 
 declare global {
   // eslint-disable-next-line no-var
   var clusterPool: Pool | undefined;
   // eslint-disable-next-line no-var
   var clusterSchemaReady: Promise<void> | undefined;
+  var clusterSchemaVersion: number | undefined;
 }
 
 export function pool(): Pool {
@@ -165,6 +167,7 @@ async function createSchema(client: PoolClient): Promise<void> {
   await client.query(expertSchema);
   await client.query(approvalSchema);
   await client.query(notificationSchema);
+  await client.query(svnSchema);
   await initializeConnectionSettings(client);
   await initializeHomepage(client);
   await initializePlatformBranding(client);
@@ -178,8 +181,11 @@ async function createSchema(client: PoolClient): Promise<void> {
   }
 }
 
+// Next dev keeps globals across reloads. Bump when adding schema to a running preview.
+const SCHEMA_VERSION = 1;
 export async function ensureSchema(): Promise<void> {
-  if (!global.clusterSchemaReady) {
+  if (!global.clusterSchemaReady || global.clusterSchemaVersion !== SCHEMA_VERSION) {
+    global.clusterSchemaVersion = SCHEMA_VERSION;
     global.clusterSchemaReady = (async () => {
       const client = await pool().connect();
       try {

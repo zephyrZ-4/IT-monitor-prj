@@ -12,6 +12,7 @@ export function SidebarMenu({ admin, pendingTickets = 0, ticketGroups = ticketMe
   const currentModule = pathname === "/" ? "home"
     : pathname.startsWith("/polarion") || pathname === "/admin/polarion" ? "polarion"
     : pathname === "/tickets" || pathname.startsWith("/tickets/") ? "tickets"
+    : pathname === "/svn" || pathname.startsWith("/svn/") ? "svn"
     : pathname.startsWith("/admin") || isApprovalPage ? "system" : "cluster";
   const modules = [
     { id: "home", label: "首页", groups: [], links: [
@@ -24,6 +25,11 @@ export function SidebarMenu({ admin, pendingTickets = 0, ticketGroups = ticketMe
     { id: "cluster", label: "集群数据", groups: [], links: [
       { href: "/cluster", label: "数据总览" },
       ...analysisSections,
+    ] },
+    { id: "svn", label: "SVN数据", groups: [], links: [
+      { href: "/svn", label: "数据总览" },
+      { href: "/svn/repositories", label: "仓库详情" },
+      { href: "/svn/users", label: "用户详情" },
     ] },
     { id: "system", label: "系统管理", groups: [], links: [
         { href: "/approvals/login", label: "审批人登录" },

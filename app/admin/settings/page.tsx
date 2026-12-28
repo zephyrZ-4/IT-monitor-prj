@@ -8,6 +8,8 @@ import { getAdmin } from "@/lib/auth";
 import { connectionSettings } from "@/lib/connection-settings";
 import { homepageAdmin } from "@/lib/homepage";
 import { platformBrandingAdmin } from "@/lib/platform-config";
+import { SvnSettings } from "@/components/svn/settings";
+import { loadSvn } from "@/lib/svn/store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ const groups: AdminNavGroup[] = [
     { id: "polarion", label: "Polarion 连接" },
     { id: "svn", label: "SVN 检查单" },
   ] },
+  { label: "SVN 数据", items: [{ id: "svn-management", label: "SVN 管理" }] },
 ];
 
 const homeSections = new Set<HomepageSection>(["announcements", "docs", "platforms"]);
@@ -31,6 +34,15 @@ const homeSections = new Set<HomepageSection>(["announcements", "docs", "platfor
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   if (!(await getAdmin())) redirect("/admin/login");
   const requested = (await searchParams).section;
+  if (requested === "svn-management") {
+    const { repos, status, configured } = await loadSvn();
+    return <Shell title="平台设置" subtitle="SVN 采集与仓库负责人" admin>
+      <AdminSectionLayout groups={groups} current={requested} basePath="/admin/settings">
+        <SvnSettings entries={repos.map(({name,manager,employeeId,error,collected}) =>
+          ({ name,manager,employeeId,error,collected }))} status={status} configured={configured} initialNow={Date.now()}/>
+      </AdminSectionLayout>
+    </Shell>;
+  }
   const section = requested === "branding" || requested === "polarion" || requested === "svn" || homeSections.has(requested as HomepageSection) ? requested! : "announcements";
   const [settings, homepage, branding] = await Promise.all([connectionSettings(), homepageAdmin(), platformBrandingAdmin()]);
   return <Shell title="平台设置" subtitle="平台标识、首页内容和连接配置分开维护" admin>

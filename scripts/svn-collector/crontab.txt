@@ -1,0 +1,1 @@
+0 0,12 * * * /usr/bin/python3 /opt/svn-collector/svn_collect.py >> /opt/svn-collector/collect.log 2>&1

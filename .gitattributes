@@ -1,2 +1,3 @@
 release/*.sh text eol=lf
 scripts/clear-lsky.sh text eol=lf
+scripts/svn-collector/* text eol=lf
