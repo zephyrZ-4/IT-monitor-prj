@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: cluster-monitor:0.6.7
+    image: cluster-monitor:0.6.8
     build: .
     restart: unless-stopped
     depends_on:
@@ -39,7 +39,10 @@ services:
       EXPERT_DEMO_MODE: ${EXPERT_DEMO_MODE:-false}
       LSKY_BASE_URL: ${LSKY_BASE_URL:-}
       LSKY_API_TOKEN: ${LSKY_API_TOKEN:-}
+    volumes:
+      - upload_cache:/app/upload-cache
     ports:
       - "${WEB_PORT:-3000}:3000"
 volumes:
   cluster_db:
+  upload_cache:

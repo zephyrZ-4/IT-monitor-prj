@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.7
+VERSION=0.6.8
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -112,6 +112,7 @@ for table in opinion_jobs expert_jobs; do
   [[ $(sql "SELECT count(*) FROM $table WHERE state IN ('解析中','匹配中','预览中','导入中')") == 0 ]] || die 'A batch job is running; wait for it to finish before upgrading'
  fi
 done
+if docker top "$WEB_ID" | grep -E '[c]li\.py (convert|convert-table|finalize)' >/dev/null; then die 'A document conversion is running; wait for it to finish'; fi
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 BACKUP="$DEPLOY_DIR/backups/upgrade-$VERSION-$STAMP-$$"
 mkdir -p "$BACKUP"
@@ -180,7 +181,20 @@ if envs:
  if existing:block[existing[0]]=value
  else:block.insert(stop,value)
 else:block.extend([child+'environment:',' '*(width+2)+'POLARION_SETTINGS_KEY: "${POLARION_SETTINGS_KEY}"'])
+cache_target='/monitor/upload-cache'
+add_cache=not any(cache_target in line for line in block)
+if add_cache:
+ mounts=next((i for i,line in enumerate(block) if re.fullmatch(child+r'volumes:\s*(?:#.*)?',line)),None)
+ if mounts is None:
+  block.extend([child+'volumes:',child+'  - word_image_cache:'+cache_target])
+ else:
+  block.insert(mounts+1,child+'  - word_image_cache:'+cache_target)
 lines[start:end]=block
+if add_cache:
+ vol=next((i for i,line in enumerate(lines) if re.fullmatch(r'volumes:\s*(?:#.*)?',line)),None)
+ if vol is None:lines.extend(['volumes:','  word_image_cache:'])
+ elif not any(re.fullmatch(r' +word_image_cache:.*',line) for line in lines):
+  lines.insert(vol+1,'  word_image_cache:')
 (backup/'compose.new').write_text('\n'.join(lines)+'\n')
 (backup/'env.new').write_text('\n'.join(envlines)+'\n')
 (backup/'expected-key').write_text(key)
@@ -198,8 +212,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-067.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-067\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-068.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-068\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -222,7 +236,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-067-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-068-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys
@@ -272,6 +286,17 @@ fi
 [[ $(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$RELEASE_COMMIT" ]] || die 'Loaded image revision does not match the release'
 STAGE='testing the Node runtime before replacing Web'
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'const {Worker}=require("node:worker_threads");new Worker("0",{eval:true});console.log("Node runtime OK",process.version)' || die 'Node runtime check failed. Original Web retained.'
+STAGE='checking Python dependencies before replacing Web'
+docker run --rm --network none --entrypoint sh "$IMAGE" -ec '"$PYTHON_BIN" -c "import sqlite3,python.converters.procedure.lsky"' || die 'Python dependency import failed'
+STAGE='testing image cache write before replacing Web'
+CACHE_PROBE='import tempfile,sys
+with tempfile.NamedTemporaryFile(dir=sys.argv[1]) as f:
+    f.write(b"ok")
+    f.flush()
+    f.seek(0)
+    if f.read()!=b"ok": raise IOError("cache readback failed")
+print("Cache write/read/delete OK",sys.argv[1])'
+docker run --rm --network none --entrypoint sh "$IMAGE" -ec '"$PYTHON_BIN" -c "$1" "${LSKY_CACHE_ROOT:?missing cache directory}"' sh "$CACHE_PROBE" || die 'Image cache write/read/delete failed'
 STAGE='replacing the Web container'
 REPLACED=1
 ACTIVATED=1
@@ -284,7 +309,7 @@ STAGE='checking the new Web container'
 READY=0
 deadline=$((SECONDS+HEALTH_TIMEOUT))
 while (( SECONDS < deadline )); do
- NEW_WEB=$(compose ps -q "$WEB_SERVICE")
+ NEW_WEB=$(compose ps -q "$WEB_SERVICE" 2>>"$BACKUP/compose-check.log")
  if [[ -n $NEW_WEB ]] && docker exec "$NEW_WEB" node -e 'fetch("http://127.0.0.1:3000/api/polarion-experts/session",{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then READY=1;break;fi
  sleep 2
 done
@@ -293,6 +318,9 @@ if [[ $READY != 1 ]]; then
  if [[ -n $failed_web ]]; then docker logs --tail 120 "$failed_web" > "$BACKUP/web-failed.log" 2>&1 || true; fi
 fi
 [[ $READY == 1 ]] || die 'New Web did not become ready; automatic Web rollback follows'
+STAGE='checking conversion settings and cache'
+docker exec "$NEW_WEB" sh -ec '"$PYTHON_BIN" -c "$1" "${LSKY_CACHE_ROOT:?missing cache directory}"' sh "$CACHE_PROBE" || die 'Mounted cache write/read/delete failed'
+docker exec "$NEW_WEB" node -e 'fetch("http://127.0.0.1:3000/api/converters/settings",{signal:AbortSignal.timeout(10000)}).then(async r=>{if(!r.ok||!(await r.json()).maxBytes)process.exit(1)}).catch(()=>process.exit(1))'
 STAGE='checking opinion data migration'
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='opinion_items' AND column_name IN ('pending_id','retry')") == 2 ]] || die 'Missing opinion verification fields'
 [[ $(sql "SELECT speed FROM opinion_settings WHERE id=1") =~ ^(slow|medium|fast)$ ]] || die 'Missing opinion speed setting'

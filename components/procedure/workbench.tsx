@@ -1,13 +1,34 @@
 "use client";
 
-import { ChangeEvent, DragEvent, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { CheckIcon, CloseIcon, DownloadIcon, DocumentIcon, UploadIcon } from "./icons";
 import { PreviewTable } from "./preview-table";
 import { GenericPreviewTable } from "./generic-preview-table";
 import { Sidebar, type ConverterKey } from "./sidebar";
 import type { ConversionResult } from "@/features/converters/procedure/types";
 
-const MAX_CLIENT_SIZE = 20 * 1024 * 1024;
+async function readConversion(response: Response, update: (text:string)=>void): Promise<ConversionResult> {
+  if (!response.headers.get("content-type")?.includes("ndjson") || !response.body) {
+    if (response.status === 413) return {status:"error",message:"请求过大，请核对网关和平台的上传上限。"};
+    return response.json();
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error("转换连接中断");
+    const lines = (buffer + chunk.value).split("\n");
+    buffer = lines.pop()!;
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.result) return event.result;
+      if (event.total != null) {
+        update('图片进度 ' + event.done + '/' + event.total + '，新上传 ' + (event.done-event.reused) +
+          '，复用 ' + event.reused + (event.wait ? '，图床限速，自动继续还需约 ' + event.wait + ' 秒' : ''));
+      }
+    }
+  }
+}
 
 const LEGACY_RULES = [
   "第四级标题作为一个验证功能；其下应依次包含验证规程ID、覆盖需求、验证用例、验证目标、验证说明、验证步骤和合格判据。",
@@ -131,6 +152,27 @@ export default function Home() {
   const [activeConverter, setActiveConverter] = useState<ConverterKey>("procedure");
   const converter = CONVERTERS[activeConverter];
 
+  const [config, setConfig] = useState({maxBytes:104857600, perMinute:18, admin:false});
+  const [progress, setProgress] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    fetch("/api/converters/settings", {cache:"no-store"}).then(async r => {
+      if (!r.ok) throw new Error();
+      setConfig(await r.json());
+    }).catch(() => setClientError("无法读取转换设置，请刷新页面。"));
+  }, []);
+  const mb = config.maxBytes / 1048576;
+  async function saveLimits(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const input = {maxBytes:Number(values.get("mb")) * 1048576, perMinute:Number(values.get("rate"))};
+    try {
+      const response = await fetch("/api/converters/settings", {method:"PUT", headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+      if (!response.ok) throw new Error();
+      setConfig({...input,admin:true});
+      setNotice("已保存，新任务生效");
+    } catch { setNotice("保存失败，请检查管理员登录状态及输入值"); }
+  }
+
   function acceptFile(candidate?: File) {
     setResult(null);
     setClientError("");
@@ -141,9 +183,14 @@ export default function Home() {
       setClientError(converter.supportsDocm ? "请选择 DOCX 或 DOCM 格式的 Word 文档。" : "请选择 DOCX 格式的 Word 文档。");
       return;
     }
-    if (candidate.size > MAX_CLIENT_SIZE) {
+    if (!candidate.size) {
       setFile(null);
-      setClientError("文件超过 20 MB，请确认文档内容后重试。");
+      setClientError("文件是空的，请保存文档后重新选择。");
+      return;
+    }
+    if (candidate.size > config.maxBytes) {
+      setFile(null);
+      setClientError("文件超过 " + mb + " MB，请压缩图片或拆分文档后重试。");
       return;
     }
     setFile(candidate);
@@ -161,6 +208,7 @@ export default function Home() {
 
   async function convert() {
     if (!file || busy) return;
+    setProgress("");
     setBusy(true);
     setClientError("");
     setResult(null);
@@ -168,12 +216,12 @@ export default function Home() {
     body.append("file", file);
     body.append("includeImages", String(includeImages));
     try {
-      const response = await fetch(converter.endpoint, { method: "POST", body });
-      const payload = (await response.json()) as ConversionResult;
+      const response = await fetch(converter.endpoint, { method: "POST", headers:{Accept:"application/x-ndjson"}, body });
+      const payload = await readConversion(response, setProgress);
       setResult(payload);
-      if (!response.ok && payload.message) setClientError(payload.message);
+      if (payload.status === "error" && payload.message) setClientError(payload.message);
     } catch {
-      setClientError("无法连接转换服务，请检查服务是否正常运行。");
+      setClientError("转换连接中断。请检查网络后重新提交同一文档，仍有效的图片会自动复用。");
     } finally {
       setBusy(false);
     }
@@ -181,17 +229,18 @@ export default function Home() {
 
   async function resolvePending(decision: "copy_all" | "cancel") {
     if (!result?.taskId || busy) return;
+    setProgress("");
     setBusy(true);
     setClientError("");
     try {
       const response = await fetch("/api/converters/procedure/confirm", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept:"application/x-ndjson" },
         body: JSON.stringify({ taskId: result.taskId, decision }),
       });
-      const payload = (await response.json()) as ConversionResult;
+      const payload = await readConversion(response, setProgress);
       setResult(payload);
-      if (!response.ok && payload.message) setClientError(payload.message);
+      if (payload.status === "error" && payload.message) setClientError(payload.message);
     } catch {
       setClientError("确认操作失败，请稍后重试。");
     } finally {
@@ -238,6 +287,15 @@ export default function Home() {
               <span className="rules-chevron" aria-hidden="true">⌄</span>
             </button>
           </div>
+          {config.admin && <details className="workspace-card">
+            <summary>转换设置（管理员）</summary>
+            <form onSubmit={event=>{event.preventDefault(); void saveLimits(event.currentTarget);}}>
+              <label>单文件上限（MB） <input type="number" name="mb" min="1" max="500" required defaultValue={mb} /></label>{" "}
+              <label>共享上传速度（张/分钟） <input type="number" name="rate" min="1" max="60" required defaultValue={config.perMinute} /></label>{" "}
+              <button type="submit" className="secondary-button">保存设置</button> <span role="status">{notice}</span>
+              <p>所有转换用户共用上传额度。建议低于图床账号的每分钟限额。</p>
+            </form>
+          </details>}
           {converter.template && (
             <p className="template-download">
               <a className="secondary-button" href={converter.template.href} download={converter.template.name}><DownloadIcon />下载输入模板</a>
@@ -261,7 +319,7 @@ export default function Home() {
           <div className="section-heading">
             <div>
               <h2 id="upload-title">{converter.uploadTitle}</h2>
-              <p>支持单个 {converter.supportsDocm ? "DOCX 或 DOCM" : "DOCX"} 文件，最大 20 MB。</p>
+              <p>支持单个 {converter.supportsDocm ? "DOCX 或 DOCM" : "DOCX"} 文件，最大 {mb} MB。</p>
             </div>
             <span className="step-label">第 1 步</span>
           </div>
@@ -292,6 +350,7 @@ export default function Home() {
 
           {clientError && <div className="message message-error" role="alert">{clientError}</div>}
 
+          {busy && progress && <p role="status">{progress}</p>}
           <label className={`image-option${busy ? " is-disabled" : ""}`}>
             <input
               type="checkbox"

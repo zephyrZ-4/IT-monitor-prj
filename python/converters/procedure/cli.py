@@ -32,7 +32,7 @@ def emit(payload: dict, exit_code: int = 0) -> None:
 
 def validate_docx(path: Path) -> None:
     if not zipfile.is_zipfile(path):
-        raise ValueError("文件不是有效的 DOCX 压缩包。")
+        raise ValueError("无法打开该 Word 文件。请用 Word 另存为未加密的 DOCX 文件后重试。")
     with zipfile.ZipFile(path) as package:
         names = set(package.namelist())
         if "word/document.xml" not in names or "[Content_Types].xml" not in names:
@@ -40,7 +40,7 @@ def validate_docx(path: Path) -> None:
         compressed = sum(max(info.compress_size, 1) for info in package.infolist())
         uncompressed = sum(info.file_size for info in package.infolist())
         if uncompressed > 250 * 1024 * 1024 or uncompressed / compressed > 120:
-            raise ValueError("文件解压后体积异常，已停止处理。")
+            raise ValueError("文档解压后超过 250 MB 或压缩比过高，请拆分文档后重试。")
 
 
 def convert(args: argparse.Namespace) -> None:
