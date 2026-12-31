@@ -1,16 +1,24 @@
+import { streamConversion, type Progress } from "@/lib/server/stream-conversion";
+import { limits } from "@/lib/server/conversion-settings";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { serverConfig } from "./config";
 import { runProcedureCli } from "./python";
 import { cleanExpiredTasks, createTask, saveTask } from "./tasks";
 
 export type TableConverterKind = "procedure_v1" | "procedure_split_thought" | "report" | "report_v1";
 
 export async function handleTableConversion(request: Request, kind: TableConverterKind) {
+  return streamConversion(request, progress => convert(request, progress, kind));
+}
+
+async function convert(request: Request, progress: Progress, kind: TableConverterKind) {
+  const config = await limits();
   await cleanExpiredTasks();
   let taskDirectory = "";
   try {
+    if (Number(request.headers.get("content-length")) > config.maxBytes + 1048576)
+      return NextResponse.json({status:"error", message:"文件超过当前上限 " + config.maxBytes/1048576 + " MB，请压缩图片或拆分文档。"}, {status:413});
     const formData = await request.formData();
     const upload = formData.get("file");
     const includeImagesValue = formData.get("includeImages");
@@ -25,10 +33,10 @@ export async function handleTableConversion(request: Request, kind: TableConvert
       return NextResponse.json({ status: "error", message: "仅支持 DOCX 或 DOCM 格式的 Word 文档。" }, { status: 415 });
     }
     if (upload.size === 0) {
-      return NextResponse.json({ status: "error", message: "上传文件为空。" }, { status: 400 });
+      return NextResponse.json({ status: "error", message: "文件是空的，请保存文档后重新选择。" }, { status: 400 });
     }
-    if (upload.size > serverConfig.maxUploadBytes) {
-      return NextResponse.json({ status: "error", message: `文件超过 ${(serverConfig.maxUploadBytes / 1024 / 1024).toFixed(0)} MB 上限。` }, { status: 413 });
+    if (upload.size > config.maxBytes) {
+      return NextResponse.json({ status: "error", message: `文件超过 ${(config.maxBytes / 1024 / 1024).toFixed(0)} MB 上限，请压缩图片或拆分文档。` }, { status: 413 });
     }
 
     const created = await createTask(upload.name, includeImages);
@@ -46,7 +54,7 @@ export async function handleTableConversion(request: Request, kind: TableConvert
     ];
     if (includeImages) cliArgs.push("--include-images");
     if (kind === "procedure_split_thought") cliArgs.push("--word-output", path.join(taskDirectory, "split-output.word"));
-    const run = await runProcedureCli(cliArgs);
+    const run = await runProcedureCli(cliArgs, config.perMinute, progress);
     const status = String(run.payload.status ?? "error") as typeof created.state.status;
     created.state.status = status;
     await saveTask(created.state);

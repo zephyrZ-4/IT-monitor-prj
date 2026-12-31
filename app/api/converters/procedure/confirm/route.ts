@@ -1,3 +1,5 @@
+import { streamConversion, type Progress } from "@/lib/server/stream-conversion";
+import { limits } from "@/lib/server/conversion-settings";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -8,6 +10,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  return streamConversion(request, progress => convert(request, progress));
+}
+
+async function convert(request: Request, progress: Progress) {
+  const config = await limits();
   try {
     const body = await request.json() as { taskId?: string; decision?: string };
     if (!body.taskId || !isTaskId(body.taskId)) {
@@ -33,7 +40,7 @@ export async function POST(request: Request) {
       "--input", path.join(directory, "source.docx"),
       "--output", path.join(directory, "output.xlsx"),
       "--intermediate", path.join(directory, "intermediate.json"),
-    ]);
+    ], config.perMinute, progress);
     const succeeded = run.payload.status === "success";
     state.status = succeeded ? "success" : "error";
     await saveTask(state);

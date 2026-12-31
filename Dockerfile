@@ -19,7 +19,8 @@ COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY requirements.txt ./
 RUN python3 -m venv --system-site-packages /opt/converter && /opt/converter/bin/pip install --no-cache-dir -r requirements.txt
 ENV PYTHON_BIN=/opt/converter/bin/python CONVERSION_TASK_ROOT=/tmp/conversion-tasks
-RUN mkdir -p /app/var/svn-keys && chown app:app /app/var/svn-keys && chmod 700 /app/var/svn-keys
+RUN mkdir -p /app/upload-cache /app/var/svn-keys && chown app:app /app/upload-cache /app/var/svn-keys && chmod 700 /app/var/svn-keys
+ENV LSKY_CACHE_ROOT=/app/upload-cache
 USER app
 EXPOSE 3000
 CMD ["node", "start-web.cjs"]

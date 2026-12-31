@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.7
+VERSION=0.6.8
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -112,6 +112,7 @@ for table in opinion_jobs expert_jobs; do
   [[ $(sql "SELECT count(*) FROM $table WHERE state IN ('解析中','匹配中','预览中','导入中')") == 0 ]] || die 'A batch job is running; wait for it to finish before upgrading'
  fi
 done
+if docker top "$WEB_ID" | grep -E '[c]li\.py (convert|convert-table|finalize)' >/dev/null; then die 'A document conversion is running; wait for it to finish'; fi
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 BACKUP="$DEPLOY_DIR/backups/upgrade-$VERSION-$STAMP-$$"
 mkdir -p "$BACKUP"
@@ -180,29 +181,36 @@ if envs:
  if existing:block[existing[0]]=value
  else:block.insert(stop,value)
 else:block.extend([child+'environment:',' '*(width+2)+'POLARION_SETTINGS_KEY: "${POLARION_SETTINGS_KEY}"'])
-# Persist the independent SVN key across Web container replacements.
-mount='/app/var/svn-keys'
-add_volume=not any(mount in line.split('#',1)[0] for line in block)
-if add_volume:
+# Preserve existing data sources. Older upgrades mounted the cache outside LSKY_CACHE_ROOT.
+def mounted(target):
+ return any(re.search(r'(^|[:\s])'+re.escape(target)+r'/?(?=[:\s"\x27]|$)',s.split('#',1)[0]) for s in block)
+if not mounted('/app/upload-cache'):
+ for i,line in enumerate(block):
+  block[i]=re.sub(r'(?<=:)/monitor/upload-cache/?(?=[:\s"\x27]|$)','/app/upload-cache',line)
+required=[('upload_cache','/app/upload-cache'),('svn_keys','/app/var/svn-keys')]
+missing=[(name,target) for name,target in required if not mounted(target)]
+if missing:
  vol=next((i for i,s in enumerate(block) if re.match('^'+child+r'volumes\s*:',s)),None)
  if vol is None:
-  block.extend([child+'volumes:',child+'  - svn_keys:'+mount])
- else:
-  if not re.fullmatch(child+r'volumes:\s*(?:#.*)?',block[vol]):raise SystemExit('Inline volumes: please mount svn_keys at '+mount)
-  first=next((s for s in block[vol+1:] if s.strip() and not s.lstrip().startswith('#')), '')
-  offset=len(first)-len(first.lstrip()) if first.lstrip().startswith('- ') else width+2
-  block.insert(vol+1,' '*offset+'- svn_keys:'+mount)
+  vol=len(block)
+  block.append(child+'volumes:')
+ if not re.fullmatch(child+r'volumes:\s*(?:#.*)?',block[vol]):raise SystemExit('Inline Web volumes require the manual procedure')
+ first=next((s for s in block[vol+1:] if s.strip() and not s.lstrip().startswith('#')), '')
+ offset=len(first)-len(first.lstrip()) if first.lstrip().startswith('- ') else width+2
+ block[vol+1:vol+1]=[' '*offset+'- '+name+':'+target for name,target in missing]
 lines[start:end]=block
-if add_volume:
+if missing:
  top=next((i for i,s in enumerate(lines) if re.match(r'^volumes\s*:',s)),None)
- if top is None:lines.extend(['volumes:', '  svn_keys:'])
- else:
-  if not re.fullmatch(r'volumes:\s*(?:#.*)?',lines[top]):raise SystemExit('Inline volumes: please declare svn_keys')
-  stop=next((i for i in range(top+1,len(lines)) if lines[i].strip() and not lines[i].startswith((' ','#'))),len(lines))
-  entries=[s for s in lines[top+1:stop] if s.strip() and not s.lstrip().startswith('#')]
-  offset=min((len(s)-len(s.lstrip()) for s in entries),default=2)
-  if not any(re.match('^'+' '*offset+r'svn_keys\s*:',s) for s in entries):
-   lines.insert(top+1,' '*offset+'svn_keys:')
+ if top is None:
+  top=len(lines)
+  lines.append('volumes:')
+ if not re.fullmatch(r'volumes:\s*(?:#.*)?',lines[top]):raise SystemExit('Inline volumes require the manual procedure')
+ stop=next((i for i in range(top+1,len(lines)) if lines[i].strip() and not lines[i].startswith((' ','#'))),len(lines))
+ entries=[s for s in lines[top+1:stop] if s.strip() and not s.lstrip().startswith('#')]
+ offset=min((len(s)-len(s.lstrip()) for s in entries),default=2)
+ for name,_ in missing:
+  if not any(re.match('^'+' '*offset+name+r'\s*:',s) for s in entries):
+   lines.insert(top+1,' '*offset+name+':')
 (backup/'compose.new').write_text('\n'.join(lines)+'\n')
 (backup/'env.new').write_text('\n'.join(envlines)+'\n')
 (backup/'expected-key').write_text(key)
@@ -220,8 +228,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-067.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-067\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-068.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-068\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -244,7 +252,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-067-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-068-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys
@@ -294,6 +302,17 @@ fi
 [[ $(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') == "$RELEASE_COMMIT" ]] || die 'Loaded image revision does not match the release'
 STAGE='testing the Node runtime before replacing Web'
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'const {Worker}=require("node:worker_threads");new Worker("0",{eval:true});console.log("Node runtime OK",process.version)' || die 'Node runtime check failed. Original Web retained.'
+STAGE='checking Python dependencies before replacing Web'
+docker run --rm --network none --entrypoint sh "$IMAGE" -ec '"$PYTHON_BIN" -c "import sqlite3,python.converters.procedure.lsky"' || die 'Python dependency import failed'
+STAGE='testing image cache write before replacing Web'
+CACHE_PROBE='import tempfile,sys
+with tempfile.NamedTemporaryFile(dir=sys.argv[1]) as f:
+    f.write(b"ok")
+    f.flush()
+    f.seek(0)
+    if f.read()!=b"ok": raise IOError("cache readback failed")
+print("Cache write/read/delete OK",sys.argv[1])'
+docker run --rm --network none --entrypoint sh "$IMAGE" -ec '"$PYTHON_BIN" -c "$1" "${LSKY_CACHE_ROOT:?missing cache directory}"' sh "$CACHE_PROBE" || die 'Image cache write/read/delete failed'
 STAGE='replacing the Web container'
 REPLACED=1
 ACTIVATED=1
@@ -306,7 +325,7 @@ STAGE='checking the new Web container'
 READY=0
 deadline=$((SECONDS+HEALTH_TIMEOUT))
 while (( SECONDS < deadline )); do
- NEW_WEB=$(compose ps -q "$WEB_SERVICE")
+ NEW_WEB=$(compose ps -q "$WEB_SERVICE" 2>>"$BACKUP/compose-check.log")
  if [[ -n $NEW_WEB ]] && docker exec "$NEW_WEB" node -e 'fetch("http://127.0.0.1:3000/api/polarion-experts/session",{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' >/dev/null 2>&1; then READY=1;break;fi
  sleep 2
 done
@@ -315,6 +334,10 @@ if [[ $READY != 1 ]]; then
  if [[ -n $failed_web ]]; then docker logs --tail 120 "$failed_web" > "$BACKUP/web-failed.log" 2>&1 || true; fi
 fi
 [[ $READY == 1 ]] || die 'New Web did not become ready; automatic Web rollback follows'
+STAGE='checking conversion settings and cache'
+docker exec "$NEW_WEB" sh -ec '"$PYTHON_BIN" -c "$1" "${LSKY_CACHE_ROOT:?missing cache directory}"' sh "$CACHE_PROBE" || die 'Mounted cache write/read/delete failed'
+docker exec "$NEW_WEB" node -e 'fetch("http://127.0.0.1:3000/api/converters/settings",{signal:AbortSignal.timeout(10000)}).then(async r=>{if(!r.ok||!(await r.json()).maxBytes)process.exit(1)}).catch(()=>process.exit(1))'
+docker exec "$NEW_WEB" sh -ec '"$PYTHON_BIN" -c "$1" /app/var/svn-keys' sh "$CACHE_PROBE" || die 'Mounted SVN key directory write/read/delete failed'
 STAGE='checking opinion data migration'
 [[ $(sql "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='opinion_items' AND column_name IN ('pending_id','retry')") == 2 ]] || die 'Missing opinion verification fields'
 [[ $(sql "SELECT speed FROM opinion_settings WHERE id=1") =~ ^(slow|medium|fast)$ ]] || die 'Missing opinion speed setting'

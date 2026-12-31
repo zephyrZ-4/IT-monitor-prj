@@ -2,11 +2,11 @@
 set -eu
 mode=${1:-preview}
 case "$mode" in
-  preview) opts=() ;;
-  --delete) opts=(-it) ;;
+  preview) set -- ;;
+  --delete) set -- -it ;;
   *) echo 'Usage: bash clear-lsky.sh [--delete]'; exit 2 ;;
 esac
-docker exec "${opts[@]}" "${WEB_CONTAINER:-cluster-monitor-web-1}" node -e "$(cat <<'JS'
+docker exec "$@" "${WEB_CONTAINER:-cluster-monitor-web-1}" node -e "$(cat <<'JS'
 const sleep = require("node:timers/promises").setTimeout;
 const env = process.env;
 let done = 0;
@@ -39,27 +39,39 @@ async function main() {
   if (!Number.isSafeInteger(total) || total<0 || !Array.isArray(first.data)) throw Error("无法确认图片总数");
   console.log("当前 Token 账号共",total,"张图片，包含手动上传及其他业务图片。");
   if (!total || process.argv[1]!=="delete") return console.log("未执行删除");
-  const keys = new Set();
-  for (let page=1; keys.size<total; page++) {
-    if (page>1) await sleep(300);
-    const list = page===1 ? first : await request("?page="+page);
-    if (list.total!==total || list.current_page!==page || !Array.isArray(list.data) || !list.data.length)
-      throw Error("分页异常或图片数量变动，请暂停上传后重试");
-    for (const {key} of list.data) {
-      if (typeof key!=="string" || !/^[a-zA-Z0-9_-]+$/.test(key) || keys.has(key)) throw Error("图片标识异常或重复，已停止");
+  const removed = new Set();
+  function batch(list) {
+    if (list?.total!==total-done || list.current_page!==1 || !Array.isArray(list.data) || !list.data.length || list.data.length>list.total)
+      throw Error("首页或剩余数量异常，预计剩余 "+(total-done)+"，实际 "+list?.total+"。请暂停其他上传及删除");
+    const keys = new Set();
+    for (const [index,item] of list.data.entries()) {
+      const key = item?.key;
+      const pos = "首页第 "+(index+1)+" 条";
+      if (typeof key!=="string" || !key.trim() || key==="." || key===".." || /[\\/\x00-\x1f\x7f]/.test(key))
+        throw Error(pos+" 缺少有效 key，类型 "+typeof key);
+      if (removed.has(key)) throw Error(pos+" 仍返回已删除的图片，请检查图床缓存或删除权限");
       keys.add(key);
     }
+    return keys;
   }
-  if (keys.size!==total) throw Error("清单数量不一致");
+  const initial = batch(first);
+  console.log("清理期间请暂停该账号的所有上传和其他删除操作。");
   const rl = require("node:readline/promises").createInterface({input:process.stdin,output:process.stdout});
   const confirm = "DELETE "+total;
   const answer = await rl.question("永久删除上述账号的全部清单图片，旧链接将失效。输入 "+confirm+" 确认，其他输入取消 > ").finally(()=>rl.close());
   if (answer.trim()!==confirm) return console.log("已取消");
-  for (const key of keys) {
-    await request("/"+key,"DELETE");
-    done++;
-    if (done%25===0 || done===total) console.log("接口已确认",done,"/",total);
-    await sleep(350);
+  // Equal upload timestamps can make offset pagination return duplicate keys.
+  while (done<total) {
+    const keys = batch(await request("?page=1"));
+    if (!done && (keys.size!==initial.size || [...keys].some(k=>!initial.has(k))))
+      throw Error("确认期间首页图片发生变化");
+    for (const key of keys) {
+      await request("/"+encodeURIComponent(key),"DELETE");
+      removed.add(key);
+      done++;
+      if (done%25===0 || done===total) console.log("接口已确认",done,"/",total);
+      await sleep(350);
+    }
   }
   const remaining = (await request("?page=1"))?.total;
   if (remaining!==0) throw Error("复查未确认清空，剩余数量 "+remaining+"，请重新统计");
