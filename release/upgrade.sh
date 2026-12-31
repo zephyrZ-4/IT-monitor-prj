@@ -2,7 +2,7 @@
 # The release packager replaces the revision placeholder; no credentials are bundled.
 set -Eeuo pipefail
 umask 077
-VERSION=0.6.8
+VERSION=0.7.1
 IMAGE=cluster-monitor:$VERSION
 RELEASE_COMMIT=__RELEASE_COMMIT__
 PACKAGE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -228,8 +228,8 @@ STAGE='validating the PostgreSQL backup'
 printf 'Validating PostgreSQL backup...\n'
 # Avoid Compose exec and attached stdin on older Docker engines. Validate the
 # actual host backup through a private, temporary file in the ORIGINAL database.
-VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-068.XXXXXX)
-[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-068\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
+VERIFY_FILE=$(docker exec "$DB_ID" mktemp /tmp/cluster-monitor-verify-071.XXXXXX)
+[[ $VERIFY_FILE =~ ^/tmp/cluster-monitor-verify-071\.[a-zA-Z0-9]+$ ]] || die 'Unexpected backup verification path'
 docker cp "$BACKUP/database.dump" "$DB_ID:$VERIFY_FILE"
 docker exec "$DB_ID" pg_restore -l "$VERIFY_FILE" > /dev/null
 docker exec "$DB_ID" rm -f -- "$VERIFY_FILE"
@@ -252,7 +252,7 @@ fi
 if [[ $(sql "SELECT to_regclass('public.opinion_settings') IS NOT NULL") == t ]]; then SETTINGS_QUERY+="SELECT md5(value::text) FROM opinion_settings WHERE id=1;"; fi
 if [[ -n $SETTINGS_QUERY ]]; then sql "$SETTINGS_QUERY" > "$BACKUP/settings-before.txt"; fi
 OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$WEB_ID")
-ROLLBACK_IMAGE="cluster-monitor:rollback-068-$STAMP-$$"
+ROLLBACK_IMAGE="cluster-monitor:rollback-071-$STAMP-$$"
 docker tag "$OLD_IMAGE" "$ROLLBACK_IMAGE"
 python3 - "$FILE" "$BACKUP" "$WEB_SERVICE" "$ROLLBACK_IMAGE" "$DEPLOY_DIR" "$PROJECT" "$DB_SERVICE" "$DB_ID" <<'PY'
 import re,shlex,sys
