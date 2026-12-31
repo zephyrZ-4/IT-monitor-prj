@@ -81,3 +81,12 @@
   .svn-tree { max-height:220px; border-bottom:1px solid #dde5ed; }
   .svn-actions { margin:0; justify-content:flex-start; }
 }
+.svn-actions .select,.svn .card-head .select { width:auto; max-width:240px; }
+.svn-source strong { font-size:16px; overflow-wrap:anywhere; }
+.svn-source [role=status] { margin-left:auto; }
+.svn-server-form { display:grid; gap:14px; align-items:end; grid-template-columns:minmax(140px,1fr) minmax(240px,2fr) auto; }
+.svn-server-form .muted { grid-column:1/-1; }
+.svn-config { margin:14px 0 0; overflow-wrap:anywhere; }
+.svn-config .toolbar { margin-bottom:8px; }
+.svn-config .input { flex:1 1 240px; font-family:monospace; }
+@media(max-width:950px) { .svn-server-form { grid-template-columns:1fr; } }

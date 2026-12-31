@@ -182,7 +182,7 @@ async function createSchema(client: PoolClient): Promise<void> {
 }
 
 // Next dev keeps globals across reloads. Bump when adding schema to a running preview.
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 export async function ensureSchema(): Promise<void> {
   if (!global.clusterSchemaReady || global.clusterSchemaVersion !== SCHEMA_VERSION) {
     global.clusterSchemaVersion = SCHEMA_VERSION;

@@ -10,7 +10,7 @@ export type Query = Record<string, string>;
 export type Params = Promise<Record<string, string | string[] | undefined>>;
 export function queryOf(params: Awaited<Params>) {
   const q: Query = {};
-  for (const key of ["repo","user","tab","path","q","filter","sort","order","page"]) {
+  for (const key of ["server","repo","user","tab","path","q","filter","sort","order","page"]) {
     if (typeof params[key] === "string" && params[key]) q[key] = params[key];
   }
   return q;
@@ -26,11 +26,11 @@ export function owner(repo: Repo) {
   return repo.manager ? repo.manager + "（" + repo.employeeId + "）" : "未配置";
 }
 export function repoUrl(repo: Repo) {
-  return "svn://192.168.3.14/" + encodeURIComponent(repo.name);
+  return repo.server.baseUrl + "/" + encodeURIComponent(repo.name);
 }
 
 type Cell = string | number;
-export type Row = { cells: Cell[]; details?: Cell[][] };
+export type Row = { server?: string; cells: Cell[]; details?: Cell[][] };
 export type Sheet = { title: string; headers: string[]; rows: Row[]; detailHeaders?: string[] };
 export type UserRepo = { repo: Repo; account: Account };
 export function countLevels(accounts: Account[]) {
@@ -58,7 +58,7 @@ function details(inventory: Inventory, account: Account) {
   return inventory.paths.map(({path}, i) => [path, rights[account.access[i].right], source(account.access[i], path)]);
 }
 const detailHeaders = ["目录路径", "生效权限", "权限来源"];
-const status = (repo: Repo) => {
+export const repoStatus = (repo: Repo) => {
   const label = repo.error ? repo.error + (repo.inventory ? " · 上次数据" : "") : "";
   if (overdue(repo.collected)) return [label, "超过 " + overdueHours + " 小时未采集"].filter(Boolean).join(" · ");
   return label || "正常";
@@ -76,16 +76,16 @@ export function issues(repo: Repo) {
 
 function overview(repos: Repo[], q: Query): Sheet {
   const rows = repos.filter(repo => {
-    if (!match(q, repo.name, repo.manager, repo.employeeId)) return false;
-    if (q.filter === "正常") return status(repo) === "正常";
+    if (!match(q, repo.name, repo.server.label, repo.manager, repo.employeeId)) return false;
+    if (q.filter === "正常") return repoStatus(repo) === "正常";
     if (q.filter === "已过期") return overdue(repo.collected);
     return !q.filter || issues(repo)[issueLabels.indexOf(q.filter)] > 0;
   }).map(repo => {
     const data = repo.inventory;
-    return { cells: [repo.name, owner(repo), data?.accounts.length ?? "—", data?.groups.length ?? "—",
-      data?.paths.filter(p => p.rules.length).length ?? "—", status(repo), collected(repo)] };
+    return { server: String(repo.server.id), cells: [repo.name, repo.server.label, owner(repo), data?.accounts.length ?? "—", data?.groups.length ?? "—",
+      data?.paths.filter(p => p.rules.length).length ?? "—", repoStatus(repo), collected(repo)] };
   });
-  return { title: "仓库汇总", headers: ["仓库名称", "负责人", "账号数", "用户组", "授权路径数", "采集状态", "采集时间"], rows };
+  return { title: "仓库汇总", headers: ["仓库名称", "服务器", "负责人", "账号数", "用户组", "授权路径数", "采集状态", "采集时间"], rows };
 }
 
 export function pathIndex(data: Inventory, q: Query) {
@@ -128,13 +128,16 @@ function userView(users: Map<string, UserRepo[]>, q: Query): Sheet {
     return { title: "用户列表", headers: ["用户名", "关联仓库", "含写权限", "仅只读", "无访问权限"], rows };
   }
   const rows = (users.get(q.user) ?? []).filter(({repo, account}) =>
-    match(q, repo.name, repo.manager, repo.employeeId) && levelMatch(q, account))
-    .map(({repo, account}) => ({ cells: [repo.name, owner(repo), account.groups.join("、") || "—", account.level, status(repo), collected(repo)],
+    match(q, repo.name, repo.server.label, repo.manager, repo.employeeId) && levelMatch(q, account))
+    .map(({repo, account}) => ({ server: String(repo.server.id), cells: [repo.name, repo.server.label, owner(repo), account.groups.join("、") || "—", account.level, repoStatus(repo), collected(repo)],
       details: details(repo.inventory!, account) }));
-  return { title: "仓库权限明细", headers: ["仓库名称", "负责人", "所属用户组", "权限概况", "采集状态", "采集时间"], rows, detailHeaders };
+  return { title: "仓库权限明细", headers: ["仓库名称", "服务器", "负责人", "所属用户组", "权限概况", "采集状态", "采集时间"], rows, detailHeaders };
 }
 
-export function buildView(repos: Repo[], view: View, q: Query) {
+export function buildView(all: Repo[], view: View, q: Query) {
+  // A pre-upgrade repository link always referred to the original server.
+  const server = q.server || (view === "repo" && q.repo ? "1" : "");
+  const repos = server ? all.filter(r => String(r.server.id) === server) : all;
   const users = indexUsers(repos);
   const repo = q.repo ? repos.find(r => r.name === q.repo) : repos.find(r => r.inventory) ?? repos[0];
   const sheets = view === "overview" ? [overview(repos, q)] : view === "user" ? [userView(users, q)]
@@ -148,6 +151,6 @@ export function buildView(repos: Repo[], view: View, q: Query) {
       return direction * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y),"zh-CN",{numeric:true}));
     });
   }
-  return { sheets, users, repo };
+  return { sheets, users, repo, repos };
 }
 export const levelOptions = levels;

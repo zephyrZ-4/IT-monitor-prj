@@ -1,4 +1,5 @@
 node_modules
+var/svn-keys
 scripts/svn-collector/config.json
 .next
 .env

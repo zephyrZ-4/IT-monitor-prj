@@ -18,11 +18,11 @@ export function Filters({ view, query, options, placeholder }: {
   </form>;
 }
 
-function cell(header: string, value: string | number) {
+function cell(header: string, value: string | number, server = "") {
   const text = String(value);
   if (header === "仓库名称" || header === "用户名") {
     const view = header === "仓库名称" ? "repo" : "user";
-    return <Link className="link" prefetch={false} href={href(view, { [view]: text })}>{text}</Link>;
+    return <Link className="link" prefetch={false} href={href(view, { [view]: text, server })}>{text}</Link>;
   }
   const color = text === "正常" || text.endsWith("读写") ? "svn-green" : text.endsWith("只读") ? "svn-blue"
     : text === "未配置" || text === "无权限" || header === "采集状态" ? "svn-warn" : "";
@@ -46,10 +46,11 @@ export function Grid({ view, sheet, query, fixed = false }: {
         </Link>}</th>)}
       {detailHeaders && <th>目录权限</th>}
     </tr></thead><tbody>
-      {visible.map(({cells, details}) => {
-        const values = cells.map((value,i) => <td key={headers[i]}>{cell(headers[i], value)}</td>);
-        if (!details || !detailHeaders) return <tr key={cells[0]}>{values}</tr>;
-        return <ExpandableRow key={cells[0]} cells={values} columns={headers.length} details={
+      {visible.map(({cells, details, server}) => {
+        const key = JSON.stringify([query.server,query.repo,query.user,server,cells[0]]);
+        const values = cells.map((value,i) => <td key={headers[i]}>{cell(headers[i], value, server ?? (view === "user" ? query.server : ""))}</td>);
+        if (!details || !detailHeaders) return <tr key={key}>{values}</tr>;
+        return <ExpandableRow key={key} cells={values} columns={headers.length} details={
           <table><thead><tr>{detailHeaders.map(header => <th key={header}>{header}</th>)}</tr></thead>
             <tbody>{details.map(line => <tr key={line[0]}>{line.map((value,i) =>
               <td key={i}>{cell(detailHeaders[i], value)}</td>)}</tr>)}</tbody></table>

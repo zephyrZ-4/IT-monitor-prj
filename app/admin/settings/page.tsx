@@ -35,11 +35,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   if (!(await getAdmin())) redirect("/admin/login");
   const requested = (await searchParams).section;
   if (requested === "svn-management") {
-    const { repos, status, configured } = await loadSvn();
+    const { repos, servers } = await loadSvn(true);
     return <Shell title="平台设置" subtitle="SVN 采集与仓库负责人" admin>
       <AdminSectionLayout groups={groups} current={requested} basePath="/admin/settings">
-        <SvnSettings entries={repos.map(({name,manager,employeeId,error,collected}) =>
-          ({ name,manager,employeeId,error,collected }))} status={status} configured={configured} initialNow={Date.now()}/>
+        <SvnSettings entries={repos.map(({server,name,manager,employeeId,error,collected}) =>
+          ({ serverId:server.id,name,manager,employeeId,error,collected }))} servers={servers} initialNow={Date.now()}/>
       </AdminSectionLayout>
     </Shell>;
   }

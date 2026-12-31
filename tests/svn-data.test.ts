@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import { parseCollection, resolveInventory } from "../lib/svn/permissions";
 import { overdue } from "../lib/svn/status";
-import { buildView, countLevels, issues } from "../lib/svn/views";
+import { normalizeUrl, sourceId } from "../lib/svn/store";
+import { buildView, countLevels, issues, repoUrl } from "../lib/svn/views";
 import { exportSvn } from "../lib/svn/export";
 
 const example = {
@@ -15,7 +16,7 @@ const example = {
   ],
 };
 const inventory = resolveInventory("A",example);
-const repo = {name:"A",manager:"甲",employeeId:"0001",error:"",collected:null,inventory};
+const repo = {server:{id:1,label:"主库",baseUrl:"svn://primary"},name:"A",manager:"甲",employeeId:"0001",error:"",collected:null,inventory};
 
 test("SVN · 目录继承、显式拒绝、组嵌套、别名、wr 和匿名上限", () => {
   const [one,two,three] = inventory.accounts;
@@ -64,4 +65,31 @@ test("SVN · 同名跨库、按工号和权限筛选、Excel 包含路径来源"
   await wb.xlsx.load((await exportSvn(repos,"user",{user:"two",q:"A"},"测试")).buffer);
   assert.equal(wb.worksheets[0].rowCount,2);
   assert.equal(wb.getWorksheet("目录权限")!.getCell("D5").value,"继承自 /src · @team");
+});
+test("SVN · 根地址规范化及服务器编号校验",()=>{
+  assert.equal(normalizeUrl(" 192.168.3.14 "),"svn://192.168.3.14");
+  assert.equal(normalizeUrl("svn://SVN-B:3691/base/"),"svn://svn-b:3691/base");
+  assert.equal(normalizeUrl("https://example.com/repo/"),"https://example.com/repo");
+  for (const value of ["","/repo","ftp://invalid","svn://user:pwd@host","svn://host?x","host:70000"]) {
+    assert.throws(()=>normalizeUrl(value));
+  }
+  for (const value of ["",0,null,"1.5","x",2147483648]) assert.throws(()=>sourceId(value));
+  assert.equal(sourceId(undefined),1);
+});
+test("SVN · 多服务器同名仓库独立，用户与导出可合并或筛选",async()=>{
+  const second = {...repo,server:{id:2,label:"乙库",baseUrl:"svn://second/prefix"},manager:"乙",
+    inventory:resolveInventory("A",{...example,auth:"read"})};
+  const repos = [second,repo];
+  assert.equal(repoUrl(second),"svn://second/prefix/A");
+  assert.equal(buildView(repos,"repo",{repo:"A"}).repo?.manager,"甲");
+  assert.equal(buildView(repos,"repo",{repo:"A",server:"2"}).repo?.manager,"乙");
+  assert.equal(buildView(repos,"repo",{repo:"A",server:"3"}).repo,undefined);
+  assert.equal(buildView(repos,"overview",{server:"2"}).sheets[0].rows.length,1);
+  assert.equal(buildView(repos,"user",{}).users.get("one")?.length,2);
+  assert.equal(buildView(repos,"user",{server:"2"}).users.get("one")?.length,1);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load((await exportSvn(repos,"user",{user:"one"},"测试")).buffer);
+  assert.equal(wb.worksheets[0].rowCount,3);
+  assert.equal(wb.getWorksheet("目录权限")!.getCell("E2").value,"乙库");
+  assert.equal(wb.getWorksheet("目录权限")!.getCell("E6").value,"主库");
 });

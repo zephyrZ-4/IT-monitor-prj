@@ -16,6 +16,8 @@ services:
       timeout: 3s
       retries: 20
   web:
+    volumes:
+      - svn_keys:/app/var/svn-keys
     image: cluster-monitor:0.6.7
     build: .
     restart: unless-stopped
@@ -43,3 +45,4 @@ services:
       - "${WEB_PORT:-3000}:3000"
 volumes:
   cluster_db:
+  svn_keys:

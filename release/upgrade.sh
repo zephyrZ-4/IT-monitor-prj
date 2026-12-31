@@ -180,7 +180,29 @@ if envs:
  if existing:block[existing[0]]=value
  else:block.insert(stop,value)
 else:block.extend([child+'environment:',' '*(width+2)+'POLARION_SETTINGS_KEY: "${POLARION_SETTINGS_KEY}"'])
+# Persist the independent SVN key across Web container replacements.
+mount='/app/var/svn-keys'
+add_volume=not any(mount in line.split('#',1)[0] for line in block)
+if add_volume:
+ vol=next((i for i,s in enumerate(block) if re.match('^'+child+r'volumes\s*:',s)),None)
+ if vol is None:
+  block.extend([child+'volumes:',child+'  - svn_keys:'+mount])
+ else:
+  if not re.fullmatch(child+r'volumes:\s*(?:#.*)?',block[vol]):raise SystemExit('Inline volumes: please mount svn_keys at '+mount)
+  first=next((s for s in block[vol+1:] if s.strip() and not s.lstrip().startswith('#')), '')
+  offset=len(first)-len(first.lstrip()) if first.lstrip().startswith('- ') else width+2
+  block.insert(vol+1,' '*offset+'- svn_keys:'+mount)
 lines[start:end]=block
+if add_volume:
+ top=next((i for i,s in enumerate(lines) if re.match(r'^volumes\s*:',s)),None)
+ if top is None:lines.extend(['volumes:', '  svn_keys:'])
+ else:
+  if not re.fullmatch(r'volumes:\s*(?:#.*)?',lines[top]):raise SystemExit('Inline volumes: please declare svn_keys')
+  stop=next((i for i in range(top+1,len(lines)) if lines[i].strip() and not lines[i].startswith((' ','#'))),len(lines))
+  entries=[s for s in lines[top+1:stop] if s.strip() and not s.lstrip().startswith('#')]
+  offset=min((len(s)-len(s.lstrip()) for s in entries),default=2)
+  if not any(re.match('^'+' '*offset+r'svn_keys\s*:',s) for s in entries):
+   lines.insert(top+1,' '*offset+'svn_keys:')
 (backup/'compose.new').write_text('\n'.join(lines)+'\n')
 (backup/'env.new').write_text('\n'.join(envlines)+'\n')
 (backup/'expected-key').write_text(key)

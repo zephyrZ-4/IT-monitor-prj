@@ -22,5 +22,6 @@ release/**/cluster-monitor-offline-*/
 compose.yaml
 参考资料/
 var/tasks/
+var/svn-keys/
 __pycache__/
 scripts/svn-collector/config.json
